@@ -1,0 +1,13 @@
+/target/
+/installer/target/
+*.hwtrace
+*.csv
+*.jsonl
+*.html
+*.xml
+*.log
+verify_*.json
+Cargo.lock
+/installer/Cargo.lock
+
+/dist/

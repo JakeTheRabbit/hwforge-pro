@@ -1,0 +1,146 @@
+# ⚡ HWForge Pro
+
+**Next-generation, open-source Windows hardware diagnostics, real-time telemetry suite, and time-travel task manager — built from scratch in Rust with Material Design 3.**
+
+[![Rust](https://img.shields.io/badge/Rust-Edition%202024-orange?logo=rust)](https://www.rust-lang.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?logo=windows)](https://github.com/JakeTheRabbit/hwforge-pro/releases)
+[![Design](https://img.shields.io/badge/Design-Material%20Design%203-A8C7FA)](https://m3.material.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+**HWForge Pro** unites every paid/Pro capability of **HWiNFO64 Pro** and **TMOG Pro (Task Manager OG)** into a single **~7.7 MB native Rust executable** — zero Electron, zero garbage-collection pauses, zero telemetry sent home, and **zero paywalls or 12-hour caps**.
+
+![HWForge Pro — Material Design 3 Dark Summary](docs/screenshots/01_summary_m3_dark.png)
+
+---
+
+## ✨ Full Feature List
+
+### 🖥 Deep Hardware Inventory (No Admin Required for Core Probes)
+- **Central Processor (Direct `CPUID` + `GetLogicalProcessorInformationEx`)**: Brand, vendor, family/model/stepping, socket, **hybrid P-Core / E-Core topology**, L1d/L1i/L2/L3 cache totals, virtualization flags, and complete ISA instruction set list.
+- **Motherboard, BIOS & Memory DIMMs (Raw SMBIOS `GetSystemFirmwareTable('RSMB')`)**: Baseboard model/revision, BIOS/UEFI vendor/version/date, SMBIOS version, per-slot **Type 17 DIMM inspector** (size, DDR4/DDR5, manufacturer, part number, serial, voltage, rated vs. configured speed), plus **automatic XMP/EXPO speed mismatch diagnostics**.
+- **Graphics Processors (DXGI + Direct `nvml.dll`)**: Full NVIDIA NVML hardware telemetry (GPU temperature, board power draw & power limit %, core/SM/memory clocks, fan %, GPU/memory controller/video encoder/decoder utilization, VRAM used/free, PCIe link generation/width & TX/RX throughput, P-State, thermal/power-cap throttle flags) plus DXGI multi-adapter detection.
+- **Storage Drives & NVMe S.M.A.R.T.**: Direct `IOCTL_STORAGE_QUERY_PROPERTY` including **NVMe Health Information Log Page `0x02`** (composite temperature, wear / percentage used, available spare, power-on hours, host data read/written, media errors) and logical volume usage.
+- **Monitors (Raw EDID Decoding + GDI)**: Decoded monitor model names, PNP manufacturer IDs, manufacture year, active resolution/refresh rate, physical panel dimensions, diagonal inches, and PPI.
+- **System Buses & Peripherals**: Pure-Win32 enumerators for **PCI/PCIe Bus devices**, **USB controllers & peripherals**, **Audio devices**, **Network adapters** (IP Helper API, MAC, IPv4/IPv6, link speed, live RX/TX), and **OS/Security** (UEFI Secure Boot, VBS/HVCI, power state).
+
+### 📊 Real-Time Sensor Engine & All HWiNFO64 Pro Features (Unlimited)
+- **Live Sensors Table**: Current / Min / Max / Avg, inline rolling sparklines, search, category pills (`Temp`, `Power`, `Clock`, `Usage`, `Fan`, `Other`), global **°C / °F** toggle, and configurable polling rate (`200 ms` – `3000 ms`).
+- **Interactive Multi-Series Live Plotting**: Plot unlimited sensors simultaneously with hover inspection and zoom/pan.
+- **Baseline Snapshot & Live Delta (`Δ`)**: Capture an idle/before baseline and inspect live deltas (`+°C`, `+W`, `+MHz`) side-by-side on every sensor.
+- **Sensor Customization**: Rename any sensor, apply calibration (`scale` & `offset`), or hide/unhide sensors — automatically persisted to `%APPDATA%\HWForge\config.json`.
+- **Unlimited Shared Memory v2 (`HWiNFO_SENS_SM2` ABI)**: Binary-compatible `HWiNFO_SENSORS_SHARED_MEM2` (`"HWiS"`) export with **no 12-hour timeout** plus a live hex header inspector.
+- **Unlimited Floating OSD HUD + Direct RTSS In-Game OSD**: Translucent always-on-top native overlay (adjustable opacity, font size, `[Min/Max]`) **and** direct **`RTSSSharedMemoryV2`** writer pushing unlimited pinned sensors into fullscreen DirectX/Vulkan games (removing the 5-item cap).
+- **Built-In Prometheus `/metrics`, REST JSON API & Live Web Dashboard**: Embedded zero-bloat HTTP server (`/`, `/metrics`, `/api/v1/sensors`, `/api/v1/system`, `/api/v1/summary`) — no 3rd-party PromDapter required.
+- **Unlimited Remote Sensor Monitoring (Server + Client)**: Monitor unlimited remote HWForge Pro machines over LAN/WAN with `[HOSTNAME]` sensor grouping and zero per-seat licensing.
+- **GUI Custom User Formula Sensors**: Recursive-descent expression engine (`+ - * / () min max avg abs clamp round sqrt`) with live preview + automatic import of legacy `HKCU\Software\HWiNFO64\Sensors\Custom` registry sensors.
+- **Unlimited Threshold Alerts**: Above/below rules, cooldowns, audio beep, custom shell/webhook actions (`{sensor}`, `{value}`, `{threshold}`), and event log.
+- **Pro CLI Reports & Automated Logging**: Full HWiNFO64 Pro CLI compatibility (`-r`, `-c`, `-x`, `-h`, `-m`, `-j`, `--md-report`, `{comp_name}` substitution, `-l`, `-log_delay`, `-max_time`, `-poll_rate`, `-log_format=0|1`, plus `.jsonl`).
+
+### 📼 All TMOG & TMOG Pro Features (Task Manager OG)
+- **Flight Recorder (Time-Travel Telemetry & `.hwtrace` Replay)**: Continuously records up to **3,600 frames (1 hour)** of synchronized CPU/GPU/RAM/Disk/Net telemetry **and** the top running processes at every tick. Pause, scrub backward frame-by-frame to pinpoint exactly which process caused a spike or fan ramp, and save/load `.hwtrace` files. Explicit pause gaps are preserved (never interpolated).
+- **Identity-Safe Full Process Manager**: Tracks every process by **`(PID, Windows CreationTime)`** so terminating or changing priority can never hit a recycled PID. Includes Flat vs. Parent-Child Hierarchy Tree view, CPU %, RAM MB, Disk Read/Write KB/s (`GetProcessIoCounters`), Energy Impact score, **Self-Monitoring toggle** (inspect HWForge's own cost), Priority Control, Terminate, and Open File Location.
+- **Power & Frequency Matrix**: Color-coded **P-Core vs. E-Core** live frequency & utilization tiles, instantaneous GPU Watts, and Top Energy-Spending Processes.
+- **Complete System Operations Suite**:
+  - **Live Network Connections** (`GetExtendedTcpTable` / `GetExtendedUdpTable` — TCP/UDP sockets with owning process & state filters)
+  - **Startup Apps Manager** (HKCU/HKLM Run & Startup folders with Enable/Disable)
+  - **Windows Services Manager** (SCM live status, PID, search, Start/Stop)
+  - **Installed Applications Inventory** (64-bit/32-bit/User Uninstall registry scan sortable by size)
+  - **Disk Space Analyzer** (Volume usage bars + background folder space scanner)
+  - **Users & Sessions** (`WTSAPI32` active sessions)
+- **Built-In Benchmarks & Thermal Stress Lab**: Deterministic CPU Single/Multi-Core Compute Benchmark, 64 MB Memory Bandwidth Test (Read/Write/Copy GB/s), Multi-Thread CPU Thermal Stress Generator, and Per-Subsystem Poll Timing Diagnostics.
+- **Material Design 3 + Classic Phosphor Themes**: **Material 3 Dark**, **Material 3 Light**, **M3 Green Phosphor**, **M3 Amber Phosphor**, **M3 Blue Phosphor**, and **M3 Monochrome**.
+
+---
+
+## 📸 Screenshots
+
+| Live Sensors & Multi-Series Chart | Power & Frequency (P-Core vs. E-Core Matrix) |
+| :---: | :---: |
+| ![Live Sensors](docs/screenshots/02_sensors_chart.png) | ![Power and Frequency](docs/screenshots/03_power_freq_pe_cores.png) |
+
+| Flight Recorder (Time-Travel Scrubbing) | Identity-Safe Process Manager (Material 3 Light) |
+| :---: | :---: |
+| ![Flight Recorder](docs/screenshots/04_flight_recorder.png) | ![Processes Light](docs/screenshots/05_processes_m3_light.png) |
+
+| Pro Hub (M3 Green Phosphor Theme) | Benchmarks & Poll Diagnostics (M3 Amber Phosphor) |
+| :---: | :---: |
+| ![Pro Hub Green Phosphor](docs/screenshots/06_pro_hub_green_phosphor.png) | ![Benchmarks Amber Phosphor](docs/screenshots/07_benchmarks_amber_phosphor.png) |
+
+---
+
+## 📊 Comparison Matrix
+
+| Feature | HWiNFO64 Free | HWiNFO64 Pro | TMOG Pro | **HWForge Pro** |
+| :--- | :---: | :---: | :---: | :---: |
+| Deep Hardware Tree (CPU/SMBIOS/DIMMs/NVML/NVMe/EDID/PCI/USB/Audio) | ✅ | ✅ | Partial | **✅ Full** |
+| Shared Memory v2 (`HWiNFO_SENS_SM2`) | 12h limit | Unlimited | ❌ | **✅ Unlimited** |
+| Remote Sensor Monitoring | 5 hosts / 12h | Paid/seat | ❌ | **✅ Unlimited** |
+| In-Game RTSS OSD & Floating HUD | 5 items max | Unlimited | ❌ | **✅ Unlimited** |
+| Built-in Prometheus `/metrics`, REST API & Web UI | 3rd-party | 3rd-party | ❌ | **✅ Built-in** |
+| Flight Recorder (Time-Travel Scrubbing + Trace Save/Load) | ❌ | ❌ | $39.95 | **✅ Built-in** |
+| Identity-Safe Process Manager, Connections, Services, Startup, Disk Space | ❌ | ❌ | ✅ | **✅ Built-in** |
+| Material Design 3 + Green/Amber/Blue/Mono Phosphor Themes | ❌ | ❌ | Phosphor | **✅ Both** |
+| CLI Automated Reports & Sensor Logging | ❌ | Pro Only | ❌ | **✅ Built-in** |
+| CPU & RAM Bandwidth Benchmarks + Thermal Stress Lab | ❌ | ❌ | Basic | **✅ Built-in** |
+| License / Commercial Use | 14-day eval | Paid | Paid Pro | **✅ MIT Open Source** |
+
+---
+
+## 🚀 Installation
+
+### Option 1: Compiled Windows Setup Wizard (Recommended)
+1. Download **`HWForge-Pro-Setup-x64.exe`** from the [**Latest GitHub Release**](https://github.com/JakeTheRabbit/hwforge-pro/releases/latest).
+2. Run the installer — no UAC Administrator prompt required for per-user install (`%LOCALAPPDATA%\Programs\HWForge`).
+3. Choose Start Menu shortcut, Desktop shortcut, and optional Launch on Windows Startup.
+   - Supports silent enterprise deployment: `HWForge-Pro-Setup-x64.exe --silent`
+   - Cleanly registers in **Windows Settings → Installed Apps** for one-click uninstall.
+
+### Option 2: Standalone Portable Binary
+Download **`hwforge-x64.exe`** from Releases and run it from anywhere (no installation required).
+
+### Option 3: Build from Source (Rust 1.85+ / Edition 2024 on Windows x64)
+```powershell
+git clone https://github.com/JakeTheRabbit/hwforge-pro.git
+cd hwforge-pro
+cargo test
+cargo build --release
+# Output: target\release\hwforge.exe
+
+# Optional: build the self-contained Windows Setup Wizard
+cd installer
+cargo build --release
+# Output: installer\target\release\HWForge-Pro-Setup-x64.exe
+```
+
+---
+
+## 💻 CLI Automation Reference (HWiNFO64 Pro Compatible)
+
+```powershell
+# Export standalone HTML, JSON, XML, CSV, Text, or Markdown hardware reports ({comp_name} auto-expands):
+hwforge.exe -h{comp_name}.html -j{comp_name}.json -x{comp_name}.xml -c{comp_name}.csv -r{comp_name}.txt --md-report={comp_name}.md
+
+# Automated headless sensor logging (CSV Format 0/1 or .jsonl):
+hwforge.exe -l{comp_name}_sensors.csv -poll_rate=500 -max_time=60 -log_format=1 --headless
+
+# Headless Telemetry Server (Web Dashboard + JSON API + Prometheus /metrics + Remote Node):
+hwforge.exe --headless --server 0.0.0.0:19850
+
+# Launch directly into a specific view & Material 3 / Phosphor theme:
+hwforge.exe --tab=flight --theme=green
+hwforge.exe --tab=processes --theme=light
+hwforge.exe --tab=sensors --theme=amber
+
+# Capture an automated GPU-framebuffer PNG screenshot of any tab:
+hwforge.exe --tab=summary --theme=dark --screenshot=summary.png
+```
+
+---
+
+## 🏗 Architecture & Clean-Room Methodology
+
+HWForge Pro was architected cleanly from scratch in Rust using static artifact and behavioral analysis recorded in [docs/REA_ANALYSIS.md](docs/REA_ANALYSIS.md). All hardware probes use documented public Windows Win32/NT/DXGI/SMBIOS/NVML/IP-Helper/SCM/WTS/IOCTL APIs — **no proprietary code, no kernel rootkit drivers, and zero telemetry phoning home**.
+
+## 📄 License
+
+Released under the [MIT License](LICENSE).

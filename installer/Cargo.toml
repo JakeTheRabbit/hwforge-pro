@@ -1,0 +1,19 @@
+[package]
+name = "hwforge-setup"
+version = "1.0.0"
+edition = "2024"
+description = "HWForge Pro Native Windows Setup & Uninstaller Wizard"
+
+[[bin]]
+name = "HWForge-Pro-Setup-x64"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+egui = "0.31"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
