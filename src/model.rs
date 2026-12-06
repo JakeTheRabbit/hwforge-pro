@@ -735,6 +735,7 @@ pub struct AppConfig {
     pub show_hidden_sensors: bool,
     pub self_monitoring: bool,
     pub flight_recorder_enabled: bool,
+    pub sidebar_collapsed: bool,
     pub theme: UiTheme,
     pub sensor_overrides: HashMap<String, SensorOverride>,
     pub custom_sensors: Vec<CustomSensorDef>,
@@ -774,6 +775,7 @@ impl Default for AppConfig {
             show_hidden_sensors: false,
             self_monitoring: true,
             flight_recorder_enabled: true,
+            sidebar_collapsed: false,
             theme: UiTheme::CyberObsidian,
             sensor_overrides: HashMap::new(),
             custom_sensors: vec![

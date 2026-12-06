@@ -47,8 +47,9 @@
   - **Installed Applications Inventory** (64-bit/32-bit/User Uninstall registry scan sortable by size)
   - **Disk Space Analyzer** (Volume usage bars + background folder space scanner)
   - **Users & Sessions** (`WTSAPI32` active sessions)
-- **Built-In Benchmarks & Thermal Stress Lab**: Deterministic CPU Single/Multi-Core Compute Benchmark, 64 MB Memory Bandwidth Test (Read/Write/Copy GB/s), Multi-Thread CPU Thermal Stress Generator, and Per-Subsystem Poll Timing Diagnostics.
-- **shadcn/ui Design System (6 Themes)**: **shadcn Dark (Zinc)**, **shadcn Light**, **shadcn Green**, **shadcn Amber**, **shadcn Blue**, and **shadcn Slate**.
+- **9-Domain Full-System Benchmark Suite + Storable History & Comparison**: One-click full-suite or individual benchmarks for **CPU (Single/Multi-Core + Crypto)**, **RAM (Bandwidth + Random Pointer-Chase Latency)**, **Storage (Sequential + Random 4K IOPS on any drive)**, **GPU (Compute & Raster)**, **Wi-Fi (Active Scan, PHY Speed & Clean Channel Score)**, **Bluetooth / BLE (Classic Enum + Active BLE Packet Throughput)**, **LAN (Gateway Ping, Jitter, Loss & ARP)**, **WAN (DNS, 1.1.1.1 Ping & Real Cloudflare Download Mbps)**, and **OS (Thread Spawn & FS Stat)** — save labeled snapshots to `%APPDATA%\HWForge\benchmarks.json` and compare any two runs side-by-side with grouped bar charts & `%` deltas!
+- **Mission Control Visualizer & Graphs Studio (`Visualizer` tab)**: Unified interactive charts for CPU/GPU/RAM/Thermal timelines, P-Core vs E-Core bar charts, Power/Network/Disk I/O graphs, Top 12 Process RAM & Energy charts, Live Wi-Fi & BLE RF distributions, and a **9-Axis Benchmark Spider Radar & Historical Trend Chart**!
+- **shadcn/ui Workspace UX**: Minimisable icon-only sidebar (`Ctrl+B`) with strictly left-justified navigation, 5 collapsible categories, full **multi-tab workspace bar** (`Ctrl+W` close, `Ctrl+Tab` switch, `+` new tab menu, right-click context actions), and 6 shadcn themes (**shadcn Dark (Zinc)**, **shadcn Light**, **shadcn Green**, **shadcn Amber**, **shadcn Blue**, **shadcn Slate**).
 
 ### 📡 Network & IP Scanner (Angry IP Scanner Engine — Zero JVM Bloat)
 - **Feeders**: Auto-detected LAN **IP Range**, **CIDR Subnet** (`/20`–`/32`), **IP / Host List**, **Random in `/24`**, **Rescan Alive**, and **Persistent Saved Favorites**.
@@ -93,6 +94,10 @@
 | Wi-Fi 6E / 7 RF Analyzer & Spectrum (inSSIDer / WinFi Engine) | Bluetooth Classic, BLE & GATT Explorer (nRF Connect / BLE Engine) |
 | :---: | :---: |
 | ![Wi-Fi Analyzer](docs/screenshots/10_wifi_analyzer.png) | ![Bluetooth & BLE Scanner](docs/screenshots/11_bluetooth_ble.png) |
+
+| Mission Control Visualizer & Unified Graphs Studio | 9-Domain Storable Benchmark Suite & Comparison Lab |
+| :---: | :---: |
+| ![Visualizer](docs/screenshots/12_visualizer_studio.png) | ![Benchmarks v1.3](docs/screenshots/13_benchmarks_suite.png) |
 
 ---
 

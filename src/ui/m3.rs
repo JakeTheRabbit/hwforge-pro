@@ -301,35 +301,152 @@ pub fn m3_linear_progress(
     ui.add_space(6.0);
 }
 
-/// shadcn/ui Sidebar Menu Button (`rounded-md` = 6px, crisp active `bg-accent` + subtle border).
-pub fn m3_nav_item(ui: &mut Ui, p: M3Palette, selected: bool, label: &str) -> bool {
+/// shadcn/ui Sidebar Menu Button (`rounded-md` = 6px, strictly left-justified icon + label + optional right badge,
+/// or compact centered icon-only square with tooltip when sidebar is minimized).
+pub fn shadcn_nav_item(
+    ui: &mut Ui,
+    p: M3Palette,
+    selected: bool,
+    collapsed: bool,
+    icon: &str,
+    label: &str,
+    badge: Option<&str>,
+) -> bool {
+    if collapsed {
+        let size = Vec2::new(ui.available_width().min(34.0), 32.0);
+        let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+        let bg = if selected {
+            p.secondary_container
+        } else if resp.hovered() {
+            p.surface_container_high
+        } else {
+            Color32::TRANSPARENT
+        };
+        let fg = if selected || resp.hovered() {
+            p.on_surface
+        } else {
+            p.on_surface_variant
+        };
+        let painter = ui.painter();
+        if bg != Color32::TRANSPARENT {
+            painter.rect_filled(rect, CornerRadius::same(6), bg);
+        }
+        if selected {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(6),
+                Stroke::new(1.0_f32, p.outline_variant),
+                egui::StrokeKind::Inside,
+            );
+            // Crisp shadcn active left indicator bar
+            let ind = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + 1.0, rect.top() + 7.0),
+                egui::pos2(rect.left() + 3.0, rect.bottom() - 7.0),
+            );
+            painter.rect_filled(ind, 1.0, p.primary);
+        }
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            icon,
+            egui::FontId::proportional(14.5),
+            fg,
+        );
+        let tip = match badge {
+            Some(b) => format!("{label} ({b})"),
+            None => label.to_string(),
+        };
+        return resp.on_hover_text(tip).clicked();
+    }
+
+    let size = Vec2::new(ui.available_width(), 30.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let bg = if selected {
         p.secondary_container
+    } else if resp.hovered() {
+        p.surface_container_high
     } else {
         Color32::TRANSPARENT
     };
     let fg = if selected {
         p.on_secondary_container
+    } else if resp.hovered() {
+        p.on_surface
     } else {
         p.on_surface_variant
     };
-    let stroke = if selected {
-        Stroke::new(1.0_f32, p.outline_variant)
-    } else {
-        Stroke::NONE
-    };
-    let text = if selected {
-        RichText::new(label).size(12.5).strong().color(fg)
-    } else {
-        RichText::new(label).size(12.5).color(fg)
-    };
+    let painter = ui.painter();
+    if bg != Color32::TRANSPARENT {
+        painter.rect_filled(rect, CornerRadius::same(6), bg);
+    }
+    if selected {
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(6),
+            Stroke::new(1.0_f32, p.outline_variant),
+            egui::StrokeKind::Inside,
+        );
+        let ind = egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 1.0, rect.top() + 6.0),
+            egui::pos2(rect.left() + 3.0, rect.bottom() - 6.0),
+        );
+        painter.rect_filled(ind, 1.0, p.primary);
+    }
 
-    ui.add_sized(
-        [ui.available_width(), 30.0],
-        egui::Button::new(text)
-            .fill(bg)
-            .stroke(stroke)
-            .corner_radius(CornerRadius::same(6)),
-    )
-    .clicked()
+    // Fixed-width icon slot (left-justified)
+    painter.text(
+        egui::pos2(rect.left() + 17.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        egui::FontId::proportional(13.5),
+        fg,
+    );
+
+    // Strictly left-justified label text
+    painter.text(
+        egui::pos2(rect.left() + 33.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(12.5),
+        fg,
+    );
+
+    // Optional right-aligned subtle count badge
+    if let Some(b) = badge {
+        let galley = painter.layout_no_wrap(
+            b.to_string(),
+            egui::FontId::monospace(10.0),
+            p.on_surface_variant,
+        );
+        let bw = galley.size().x + 10.0;
+        let bh = 17.0;
+        let brect = egui::Rect::from_min_size(
+            egui::pos2(rect.right() - bw - 7.0, rect.center().y - bh * 0.5),
+            Vec2::new(bw, bh),
+        );
+        painter.rect_filled(
+            brect,
+            CornerRadius::same(4),
+            if selected {
+                p.surface_container_high
+            } else {
+                p.surface_container_high.gamma_multiply(0.85)
+            },
+        );
+        painter.rect_stroke(
+            brect,
+            CornerRadius::same(4),
+            Stroke::new(1.0_f32, p.outline_variant),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            brect.center(),
+            egui::Align2::CENTER_CENTER,
+            b,
+            egui::FontId::monospace(10.0),
+            if selected { p.on_surface } else { p.on_surface_variant },
+        );
+    }
+
+    resp.clicked()
 }

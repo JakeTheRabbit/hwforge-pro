@@ -234,6 +234,7 @@ fn main() {
     };
 
     let initial_tab = match opts.initial_tab.as_deref() {
+        Some("visualizer") | Some("viz") | Some("graphs") => ui::ActiveTab::Visualizer,
         Some("sensors") => ui::ActiveTab::Sensors,
         Some("power") | Some("freq") => ui::ActiveTab::PowerFreq,
         Some("flight") => ui::ActiveTab::FlightRecorder,

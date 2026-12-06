@@ -279,7 +279,7 @@ fn scan_single_host(ip: Ipv4Addr, cfg: &IpScanConfig, cancel: &AtomicBool) -> Ho
 }
 
 /// Native Win32 ICMP Echo via `iphlpapi.dll` (no Admin privileges required!).
-fn icmp_ping_once(ip: Ipv4Addr, timeout_ms: u32) -> Option<(u32, u8)> {
+pub fn icmp_ping_once(ip: Ipv4Addr, timeout_ms: u32) -> Option<(u32, u8)> {
     unsafe {
         let handle = IcmpCreateFile().ok()?;
         let dest = u32::from_ne_bytes(ip.octets());
@@ -310,7 +310,7 @@ fn icmp_ping_once(ip: Ipv4Addr, timeout_ms: u32) -> Option<(u32, u8)> {
 }
 
 /// Native Win32 `SendARP` — resolves Layer-2 Ethernet MAC address on local LAN!
-fn send_arp_mac(ip: Ipv4Addr) -> Option<String> {
+pub fn send_arp_mac(ip: Ipv4Addr) -> Option<String> {
     unsafe {
         let dest = u32::from_ne_bytes(ip.octets());
         let mut mac = [0u8; 8];
