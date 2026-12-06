@@ -1,6 +1,6 @@
 [package]
 name = "hwforge"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "HWForge Pro — Next-generation hardware diagnostics, real-time telemetry, and Pro sensor suite in Rust"
 authors = ["HWForge Contributors"]

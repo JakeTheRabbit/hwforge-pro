@@ -239,6 +239,7 @@ fn main() {
         Some("flight") => ui::ActiveTab::FlightRecorder,
         Some("processes") | Some("procs") => ui::ActiveTab::Processes,
         Some("connections") | Some("net") => ui::ActiveTab::Connections,
+        Some("ipscan") | Some("scanner") => ui::ActiveTab::IpScanner,
         Some("startup") => ui::ActiveTab::StartupApps,
         Some("services") => ui::ActiveTab::Services,
         Some("apps") => ui::ActiveTab::InstalledApps,

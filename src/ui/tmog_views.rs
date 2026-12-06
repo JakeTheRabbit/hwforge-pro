@@ -324,6 +324,7 @@ pub fn render_installed_apps(ui: &mut Ui, state: &mut TmogViewsState) {
     });
 }
 
+#[allow(dead_code)]
 pub fn render_disk_space(ui: &mut Ui, inv: &SystemInventory, state: &mut TmogViewsState) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.label(RichText::new("LOGICAL VOLUMES").size(11.0).strong().color(Color32::from_rgb(56, 189, 248)));

@@ -7,7 +7,7 @@
 [![Design](https://img.shields.io/badge/Design-Material%20Design%203-A8C7FA)](https://m3.material.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**HWForge Pro** unites every paid/Pro capability of **HWiNFO64 Pro** and **TMOG Pro (Task Manager OG)** into a single **~7.7 MB native Rust executable** — zero Electron, zero garbage-collection pauses, zero telemetry sent home, and **zero paywalls or 12-hour caps**.
+**HWForge Pro** unites the full capabilities of **HWiNFO64 Pro**, **TMOG Pro (Task Manager OG)**, **Angry IP Scanner**, and **WinDirStat** into a single **~8 MB native Rust executable** — zero Electron, zero 45 MB JVM runtime, zero garbage-collection pauses, zero telemetry sent home, and **zero paywalls or 12-hour caps**.
 
 ![HWForge Pro — Material Design 3 Dark Summary](docs/screenshots/01_summary_m3_dark.png)
 
@@ -50,6 +50,15 @@
 - **Built-In Benchmarks & Thermal Stress Lab**: Deterministic CPU Single/Multi-Core Compute Benchmark, 64 MB Memory Bandwidth Test (Read/Write/Copy GB/s), Multi-Thread CPU Thermal Stress Generator, and Per-Subsystem Poll Timing Diagnostics.
 - **Material Design 3 + Classic Phosphor Themes**: **Material 3 Dark**, **Material 3 Light**, **M3 Green Phosphor**, **M3 Amber Phosphor**, **M3 Blue Phosphor**, and **M3 Monochrome**.
 
+### 📡 Network & IP Scanner (Angry IP Scanner Engine — Zero JVM Bloat)
+- **Feeders**: Auto-detected LAN **IP Range**, **CIDR Subnet** (`/20`–`/32`), **IP / Host List**, **Random in `/24`**, **Rescan Alive**, and **Persistent Saved Favorites**.
+- **Native Multi-Threaded Win32 Engine (16–256 Worker Threads)**: Direct `iphlpapi.dll` **`IcmpSendEcho`** (real RTT ms, TTL & OS hint, Packet Loss % — no Admin needed), **`SendARP`** Layer-2 discovery & MAC address + OUI Vendor decoding, TCP ping fallback, configurable TCP port scanning, Reverse DNS (`GetNameInfoW`), **UDP/137 NetBIOS Computer Name** discovery, and **HTTP WebDetect** (`Server:` header + `<title>`).
+- **Openers, Actions & Exporters**: One-click **HTTP / HTTPS / SMB (`\\ip`) / RDP / SSH**, **Wake-on-LAN (Magic Packet)**, persistent per-IP comments, and export to **CSV, JSON, XML, TXT, or IP List**.
+
+### 💾 Disk Usage Visualizer & Cushion Treemap (WinDirStat Engine)
+- **Synchronized 3-Pane Workspace**: Expandable size-sorted **Directory Tree** with subtree `%` bars, color-coded **File Extension Statistics List** (click any extension to highlight all matching files), and an interactive **Squarified 3D Cushion-Shaded Treemap** with hover tooltips, click-to-select, and double-click subtree zoom with breadcrumbs.
+- **Top 100 Largest Files Finder & Safe Cleanup**: Direct Win32 **Recycle Bin** size/item readout (`SHQueryRecycleBinW`), **Move to Recycle Bin** (`SHFileOperationW` with safety confirm), **Empty Recycle Bin**, Open in Explorer, Open Terminal Here, and Copy Path.
+
 ---
 
 ## 📸 Screenshots
@@ -65,6 +74,10 @@
 | Pro Hub (M3 Green Phosphor Theme) | Benchmarks & Poll Diagnostics (M3 Amber Phosphor) |
 | :---: | :---: |
 | ![Pro Hub Green Phosphor](docs/screenshots/06_pro_hub_green_phosphor.png) | ![Benchmarks Amber Phosphor](docs/screenshots/07_benchmarks_amber_phosphor.png) |
+
+| Network & IP Scanner (Angry IP Scanner Engine) | Disk Usage Cushion Treemap (WinDirStat Engine) |
+| :---: | :---: |
+| ![IP Scanner](docs/screenshots/08_ip_scanner.png) | ![WinDirStat Cushion Treemap](docs/screenshots/09_windirstat_treemap.png) |
 
 ---
 

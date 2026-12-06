@@ -740,6 +740,8 @@ pub struct AppConfig {
     pub custom_sensors: Vec<CustomSensorDef>,
     pub alert_rules: Vec<AlertRule>,
     pub remote_peers: Vec<RemotePeer>,
+    pub ip_comments: HashMap<String, String>,
+    pub ip_favorites: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -823,6 +825,8 @@ impl Default for AppConfig {
                 },
             ],
             remote_peers: Vec::new(),
+            ip_comments: HashMap::new(),
+            ip_favorites: Vec::new(),
         }
     }
 }

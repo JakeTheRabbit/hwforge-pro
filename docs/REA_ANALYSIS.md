@@ -53,3 +53,27 @@ All observations below were collected execution-free via `rea@7.0.0` CLI probes 
 | **Prometheus `/metrics` & REST API & Web UI** | 3rd-party add-on | 3rd-party add-on | **Built-In Native Server (`/metrics`, `/api/v1/*`, `/`)** |
 | **Hybrid P-Core / E-Core & XMP Speed Diagnostics** | Partial | Partial | **Automatic P/E Core Topology + RAM Speed vs. Rated Speed Check** |
 | **Commercial & Enterprise Use** | 14-day eval | Paid License | **Unrestricted** |
+
+---
+
+## 4. REA Clean-Room Analysis: WinDirStat & Angry IP Scanner (Added in v1.1.0)
+
+### WinDirStat (`C:\Program Files\WinDirStat\WinDirStat.exe`)
+- **REA Artifact & PE Import Probes (`rea inspect-artifact`, `rea inspect-pe-imports`, `rea inspect-pe-resources`)**:
+  - Single unpacked PE (`2,910,384 bytes`), 12 imported DLLs (`KERNEL32`, `USER32`, `GDI32`, `gdiplus`, `SHELL32`, `COMCTL32`, `ADVAPI32`, `ole32`, `Cabinet`, `UxTheme`, `dwmapi`, `ntdll`).
+  - Core Win32 capabilities observed: `FindFirstFileExW`, `GetCompressedFileSizeW`, `GetDiskFreeSpaceExW`, `DeviceIoControl`, `SHQueryRecycleBinW`, `SHEmptyRecycleBinW`, `ShellExecuteExW`, `NtOpenFile`.
+- **Clean-Room Rust Reconstruction (`src/pro/windirstat.rs`, `src/ui/windirstat_view.rs`)**:
+  - Synchronized 3-pane workspace: Expandable Size-Sorted Directory Tree, Color-Coded File Extension List (click to highlight), and an interactive **Bruls-Huizing-van Wijk Squarified Cushion Treemap** with 3D bevel shading, hover tooltips, click-to-select, double-click subtree zoom, Top 100 Largest Files finder, `SHQueryRecycleBinW`/`SHEmptyRecycleBinW`, and safe `SHFileOperationW` Move-to-Recycle-Bin cleanup.
+
+### Angry IP Scanner (`C:\Program Files\Angry IP Scanner\ipscan.exe` + `ipscan.jar`)
+- **REA Artifact & Archive Inventory (`rea inspect-artifact` on `ipscan.jar`, Evidence ID `ev_659ce6cf904fc9f998f931be1c4fbe18eb497738d682e64a99e727cfb5f1fbf9`, SHA-256 `cc6a0627792c640178399b6fb5309d21b6b4bf3125d13b825c3edab13c8f443f`)**:
+  - Ships with a `~45 MB` bundled Java Runtime (`jre/`) + `ipscan.jar` (952 entries).
+  - REA class inventory recovered its full modular design:
+    - **Feeders (`net/azib/ipscan/feeders/`)**: `RangeFeeder`, `SmartTextFeeder` (CIDR/list), `RandomFeeder`, `FileFeeder`, `RescanFeeder`.
+    - **Pingers (`net/azib/ipscan/core/net/`)**: `WindowsPinger` (`IcmpSendEcho`), `ARPPinger` (`SendARP`), `TCPPinger`.
+    - **Fetchers (`net/azib/ipscan/fetchers/`)**: `PingFetcher`, `PingTTLFetcher`, `PacketLossFetcher`, `HostnameFetcher`, `WinMACFetcher`, `MACVendorFetcher`, `NetBIOSInfoFetcher`, `PortsFetcher`, `WebDetectFetcher`, `CommentFetcher`.
+    - **Exporters (`net/azib/ipscan/exporters/`)**: `CSVExporter`, `TXTExporter`, `XMLExporter`, `IPListExporter` (+ JSON).
+    - **Openers & Actions (`net/azib/ipscan/gui/actions/`)**: HTTP/HTTPS Browser, SMB Share, RDP, SSH, Favorites, Rescan Alive, plus Wake-on-LAN Magic Packets.
+- **Clean-Room Rust Reconstruction (`src/pro/ipscan.rs`, `src/ui/ipscan_view.rs`)**:
+  - Zero JVM bloat — native multi-threaded Rust pool (16–256 workers) using direct Win32 `iphlpapi.dll` (`IcmpSendEcho` + `SendARP`), WinSock2 `GetNameInfoW`, RFC 1002 UDP/137 NetBIOS NBSTAT queries, non-blocking TCP port checks, HTTP `Server:`/`<title>` WebDetect, built-in OUI MAC vendor lookup, Wake-on-LAN, persistent comments & favorites, and 5 export formats.
+

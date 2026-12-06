@@ -1,6 +1,7 @@
 pub mod bench_procs;
 pub mod custom_alerts;
 pub mod flight_view;
+pub mod ipscan_view;
 pub mod m3;
 pub mod osd;
 pub mod power_freq;
@@ -10,6 +11,7 @@ pub mod sensors_view;
 pub mod summary;
 pub mod tmog_views;
 pub mod tree;
+pub mod windirstat_view;
 
 use crate::model::{AppConfig, SystemInventory, TelemetrySnapshot, TemperatureUnit, UiTheme};
 use crate::pro::flight_recorder::FlightRecorder;
@@ -30,6 +32,7 @@ pub enum ActiveTab {
     FlightRecorder,
     Processes,
     Connections,
+    IpScanner,
     StartupApps,
     Services,
     InstalledApps,
@@ -54,6 +57,8 @@ pub struct HwForgeApp {
     power_freq_state: power_freq::PowerFreqState,
     flight_state: flight_view::FlightViewState,
     procs_state: processes_view::ProcessesViewState,
+    ipscan_state: ipscan_view::IpScanUiState,
+    windirstat_state: windirstat_view::WinDirStatUiState,
     tmog_state: tmog_views::TmogViewsState,
     bench_procs_state: bench_procs::BenchProcsUiState,
     custom_alerts_state: custom_alerts::CustomAlertsState,
@@ -84,6 +89,35 @@ impl HwForgeApp {
         };
         let comp = inventory.computer_name.clone();
         let logical = inventory.cpu.logical_processors;
+        let ipscan_state = ipscan_view::IpScanUiState::new(&inventory);
+        let mut windirstat_state = windirstat_view::WinDirStatUiState::default();
+        if screenshot_path.is_some() && initial_tab == ActiveTab::DiskSpace {
+            // Auto-scan the project/home workspace for live screenshot capture!
+            let dir = std::env::current_dir()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|_| windirstat_state.target_path.clone());
+            windirstat_state.target_path = dir.clone();
+            windirstat_state.engine.start_scan(dir);
+        }
+        if screenshot_path.is_some() && initial_tab == ActiveTab::IpScanner {
+            if let Ok(targets) = crate::pro::ipscan::build_targets_range(
+                &ipscan_state.range_start,
+                &ipscan_state.range_end,
+            ) {
+                ipscan_state.engine.start_scan(crate::pro::ipscan::IpScanConfig {
+                    targets,
+                    ports: crate::pro::ipscan::parse_ports(&ipscan_state.ports_input),
+                    threads: 128,
+                    ping_timeout_ms: 400,
+                    port_timeout_ms: 250,
+                    resolve_hostname: true,
+                    fetch_mac: true,
+                    fetch_netbios: true,
+                    fetch_web_detect: true,
+                    tcp_ping_fallback: false,
+                });
+            }
+        }
         Self {
             inventory,
             telemetry,
@@ -97,6 +131,8 @@ impl HwForgeApp {
             power_freq_state: power_freq::PowerFreqState::default(),
             flight_state: flight_view::FlightViewState::default(),
             procs_state: processes_view::ProcessesViewState::default(),
+            ipscan_state,
+            windirstat_state,
             tmog_state: tmog_views::TmogViewsState::default(),
             bench_procs_state: bench_procs::BenchProcsUiState::new(logical),
             custom_alerts_state: custom_alerts::CustomAlertsState::default(),
@@ -143,7 +179,7 @@ impl eframe::App for HwForgeApp {
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("⚡ HWForge Pro").size(18.0).strong().color(p.on_surface));
-                    m3_chip(ui, "M3 • HWiNFO PRO + TMOG PRO", p.primary_container, p.on_primary_container);
+                    m3_chip(ui, "M3 • HWiNFO + TMOG + ANGRY IP + WINDIRSTAT", p.primary_container, p.on_primary_container);
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Material 3 + Phosphor Theme Selector
@@ -280,10 +316,11 @@ impl eframe::App for HwForgeApp {
                     nav_section(ui, p, "TASK MANAGER");
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::Processes, &format!("⚙  Processes ({})", snap.top_processes.len())) { self.active_tab = ActiveTab::Processes; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::Connections, "🔌  Connections") { self.active_tab = ActiveTab::Connections; }
+                    if m3_nav_item(ui, p, self.active_tab == ActiveTab::IpScanner, "📡  IP Scanner") { self.active_tab = ActiveTab::IpScanner; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::StartupApps, "🚀  Startup Apps") { self.active_tab = ActiveTab::StartupApps; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::Services, "🛠  Services") { self.active_tab = ActiveTab::Services; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::InstalledApps, "📦  Installed Apps") { self.active_tab = ActiveTab::InstalledApps; }
-                    if m3_nav_item(ui, p, self.active_tab == ActiveTab::DiskSpace, "💾  Disk Space") { self.active_tab = ActiveTab::DiskSpace; }
+                    if m3_nav_item(ui, p, self.active_tab == ActiveTab::DiskSpace, "💾  Disk Treemap") { self.active_tab = ActiveTab::DiskSpace; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::Users, "👤  Users") { self.active_tab = ActiveTab::Users; }
 
                     ui.add_space(10.0);
@@ -333,10 +370,11 @@ impl eframe::App for HwForgeApp {
                     &mut self.procs_state,
                 ),
                 ActiveTab::Connections => tmog_views::render_connections(ui, &snap, &mut self.tmog_state),
+                ActiveTab::IpScanner => ipscan_view::render_ip_scanner(ui, &self.config, p, &mut self.ipscan_state),
                 ActiveTab::StartupApps => tmog_views::render_startup_apps(ui, &mut self.tmog_state),
                 ActiveTab::Services => tmog_views::render_services(ui, &mut self.tmog_state),
                 ActiveTab::InstalledApps => tmog_views::render_installed_apps(ui, &mut self.tmog_state),
-                ActiveTab::DiskSpace => tmog_views::render_disk_space(ui, &self.inventory, &mut self.tmog_state),
+                ActiveTab::DiskSpace => windirstat_view::render_windirstat(ui, &self.inventory, p, &mut self.windirstat_state),
                 ActiveTab::Users => tmog_views::render_users(ui, &mut self.tmog_state),
                 ActiveTab::SystemTree => tree::render_tree(ui, &self.inventory, &mut self.tree_state),
                 ActiveTab::Benchmarks => bench_procs::render_bench_procs(
@@ -368,7 +406,12 @@ impl eframe::App for HwForgeApp {
 
         // Automated GPU framebuffer screenshot (--screenshot=<path.png>)
         if let Some(ref out_path) = self.screenshot_path.clone() {
-            if !self.screenshot_requested && self.started_at.elapsed() >= Duration::from_millis(2400) {
+            let wait_ms = if self.active_tab == ActiveTab::IpScanner || self.active_tab == ActiveTab::DiskSpace {
+                4500
+            } else {
+                2400
+            };
+            if !self.screenshot_requested && self.started_at.elapsed() >= Duration::from_millis(wait_ms) {
                 self.screenshot_requested = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             }

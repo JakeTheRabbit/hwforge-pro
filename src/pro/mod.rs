@@ -1,6 +1,7 @@
 pub mod alerts;
 pub mod bench;
 pub mod flight_recorder;
+pub mod ipscan;
 pub mod logger;
 pub mod remote;
 pub mod reports;
@@ -8,3 +9,4 @@ pub mod rtss;
 pub mod shared_mem;
 pub mod startup;
 pub mod tmog_sys;
+pub mod windirstat;
