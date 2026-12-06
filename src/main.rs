@@ -240,6 +240,8 @@ fn main() {
         Some("processes") | Some("procs") => ui::ActiveTab::Processes,
         Some("connections") | Some("net") => ui::ActiveTab::Connections,
         Some("ipscan") | Some("scanner") => ui::ActiveTab::IpScanner,
+        Some("wifi") | Some("wlan") => ui::ActiveTab::WifiAnalyzer,
+        Some("bluetooth") | Some("ble") | Some("bt") => ui::ActiveTab::BluetoothScanner,
         Some("startup") => ui::ActiveTab::StartupApps,
         Some("services") => ui::ActiveTab::Services,
         Some("apps") => ui::ActiveTab::InstalledApps,

@@ -7,7 +7,7 @@ use std::process::Command;
 
 const PAYLOAD_EXE: &[u8] = include_bytes!("../../target/release/hwforge.exe");
 const PAYLOAD_ICO: &[u8] = include_bytes!("../../assets/hwforge.ico");
-const APP_VERSION: &str = "1.1.0";
+const APP_VERSION: &str = "1.2.0";
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 fn main() {
@@ -78,12 +78,15 @@ impl eframe::App for SetupApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if !self.styled {
             let mut v = Visuals::dark();
-            v.panel_fill = Color32::from_rgb(17, 19, 24);
-            v.extreme_bg_color = Color32::from_rgb(29, 32, 39);
-            v.selection.bg_fill = Color32::from_rgb(8, 66, 160);
-            v.widgets.inactive.corner_radius = CornerRadius::same(16);
-            v.widgets.hovered.corner_radius = CornerRadius::same(16);
-            v.widgets.active.corner_radius = CornerRadius::same(16);
+            v.panel_fill = Color32::from_rgb(9, 9, 11); // shadcn zinc-950
+            v.extreme_bg_color = Color32::from_rgb(24, 24, 27); // zinc-900
+            v.selection.bg_fill = Color32::from_rgb(250, 250, 250);
+            v.widgets.inactive.bg_fill = Color32::from_rgb(24, 24, 27);
+            v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, Color32::from_rgb(39, 39, 42));
+            v.widgets.inactive.corner_radius = CornerRadius::same(6);
+            v.widgets.hovered.bg_fill = Color32::from_rgb(39, 39, 42);
+            v.widgets.hovered.corner_radius = CornerRadius::same(6);
+            v.widgets.active.corner_radius = CornerRadius::same(6);
             ctx.set_visuals(v);
             self.styled = true;
         }
@@ -93,16 +96,17 @@ impl eframe::App for SetupApp {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("⚡ HWForge Pro")
-                        .size(22.0)
+                        .size(20.0)
                         .strong()
-                        .color(Color32::from_rgb(168, 199, 250)),
+                        .color(Color32::from_rgb(250, 250, 250)),
                 );
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(8, 66, 160))
-                    .corner_radius(CornerRadius::same(8))
+                    .fill(Color32::from_rgb(24, 24, 27))
+                    .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(39, 39, 42)))
+                    .corner_radius(CornerRadius::same(6))
                     .inner_margin(egui::Margin::symmetric(8, 3))
                     .show(ui, |ui| {
-                        ui.label(RichText::new(format!("v{APP_VERSION} • M3 • MIT OPEN SOURCE")).size(10.0).strong().color(Color32::from_rgb(211, 227, 253)));
+                        ui.label(RichText::new(format!("v{APP_VERSION} • shadcn/ui • MIT OPEN SOURCE")).size(10.0).strong().color(Color32::from_rgb(161, 161, 170)));
                     });
             });
             ui.label(
@@ -150,8 +154,14 @@ impl eframe::App for SetupApp {
                     if ui
                         .add_sized(
                             [180.0, 36.0],
-                            egui::Button::new(RichText::new("🚀 Install HWForge Pro").strong().size(14.0))
-                                .fill(Color32::from_rgb(14, 116, 144)),
+                            egui::Button::new(
+                                RichText::new("Install HWForge Pro")
+                                    .strong()
+                                    .size(13.5)
+                                    .color(Color32::from_rgb(24, 24, 27)),
+                            )
+                            .fill(Color32::from_rgb(250, 250, 250))
+                            .corner_radius(CornerRadius::same(6)),
                         )
                         .clicked()
                     {

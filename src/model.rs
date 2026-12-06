@@ -696,12 +696,12 @@ pub enum UiTheme {
 impl UiTheme {
     pub fn label(self) -> &'static str {
         match self {
-            UiTheme::CyberObsidian => "Material 3 Dark",
-            UiTheme::LightStudio => "Material 3 Light",
-            UiTheme::GreenPhosphor => "M3 Green Phosphor",
-            UiTheme::AmberPhosphor => "M3 Amber Phosphor",
-            UiTheme::BluePhosphor => "M3 Blue Phosphor",
-            UiTheme::Mono => "M3 Monochrome",
+            UiTheme::CyberObsidian => "shadcn Dark (Zinc)",
+            UiTheme::LightStudio => "shadcn Light",
+            UiTheme::GreenPhosphor => "shadcn Green",
+            UiTheme::AmberPhosphor => "shadcn Amber",
+            UiTheme::BluePhosphor => "shadcn Blue",
+            UiTheme::Mono => "shadcn Slate",
         }
     }
 

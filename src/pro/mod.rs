@@ -1,5 +1,6 @@
 pub mod alerts;
 pub mod bench;
+pub mod bluetooth;
 pub mod flight_recorder;
 pub mod ipscan;
 pub mod logger;
@@ -9,4 +10,5 @@ pub mod rtss;
 pub mod shared_mem;
 pub mod startup;
 pub mod tmog_sys;
+pub mod wifi;
 pub mod windirstat;

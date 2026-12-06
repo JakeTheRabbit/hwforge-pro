@@ -157,7 +157,8 @@ pub fn render_summary(
                     let occupied = dimm.size_mb > 0;
                     egui::Frame::new()
                         .fill(if occupied { p.surface_container_high } else { p.surface_container_low })
-                        .corner_radius(CornerRadius::same(10))
+                        .stroke(egui::Stroke::new(1.0_f32, p.outline_variant))
+                        .corner_radius(CornerRadius::same(6))
                         .inner_margin(Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {

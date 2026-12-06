@@ -1,15 +1,15 @@
 # ⚡ HWForge Pro
 
-**Next-generation, open-source Windows hardware diagnostics, real-time telemetry suite, and time-travel task manager — built from scratch in Rust with Material Design 3.**
+**Next-generation, open-source Windows hardware diagnostics, real-time telemetry suite, wireless analyzer, and time-travel task manager — built from scratch in Rust with shadcn/ui design.**
 
 [![Rust](https://img.shields.io/badge/Rust-Edition%202024-orange?logo=rust)](https://www.rust-lang.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?logo=windows)](https://github.com/JakeTheRabbit/hwforge-pro/releases)
-[![Design](https://img.shields.io/badge/Design-Material%20Design%203-A8C7FA)](https://m3.material.io/)
+[![Design](https://img.shields.io/badge/Design-shadcn%2Fui-09090B)](https://ui.shadcn.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**HWForge Pro** unites the full capabilities of **HWiNFO64 Pro**, **TMOG Pro (Task Manager OG)**, **Angry IP Scanner**, and **WinDirStat** into a single **~8 MB native Rust executable** — zero Electron, zero 45 MB JVM runtime, zero garbage-collection pauses, zero telemetry sent home, and **zero paywalls or 12-hour caps**.
+**HWForge Pro** unites the full capabilities of **HWiNFO64 Pro**, **TMOG Pro (Task Manager OG)**, **Angry IP Scanner**, **WinDirStat**, **inSSIDer / NetSpot / WinFi / WifiInfoView**, and **nRF Connect / Microsoft BLE Explorer / BluetoothView** into a single **~8.5 MB native Rust executable** — zero Electron, zero 45 MB JVM runtime, zero garbage-collection pauses, zero telemetry sent home, and **zero paywalls or 12-hour caps**.
 
-![HWForge Pro — Material Design 3 Dark Summary](docs/screenshots/01_summary_m3_dark.png)
+![HWForge Pro — shadcn/ui Dark (Zinc) Summary](docs/screenshots/01_summary_m3_dark.png)
 
 ---
 
@@ -48,7 +48,7 @@
   - **Disk Space Analyzer** (Volume usage bars + background folder space scanner)
   - **Users & Sessions** (`WTSAPI32` active sessions)
 - **Built-In Benchmarks & Thermal Stress Lab**: Deterministic CPU Single/Multi-Core Compute Benchmark, 64 MB Memory Bandwidth Test (Read/Write/Copy GB/s), Multi-Thread CPU Thermal Stress Generator, and Per-Subsystem Poll Timing Diagnostics.
-- **Material Design 3 + Classic Phosphor Themes**: **Material 3 Dark**, **Material 3 Light**, **M3 Green Phosphor**, **M3 Amber Phosphor**, **M3 Blue Phosphor**, and **M3 Monochrome**.
+- **shadcn/ui Design System (6 Themes)**: **shadcn Dark (Zinc)**, **shadcn Light**, **shadcn Green**, **shadcn Amber**, **shadcn Blue**, and **shadcn Slate**.
 
 ### 📡 Network & IP Scanner (Angry IP Scanner Engine — Zero JVM Bloat)
 - **Feeders**: Auto-detected LAN **IP Range**, **CIDR Subnet** (`/20`–`/32`), **IP / Host List**, **Random in `/24`**, **Rescan Alive**, and **Persistent Saved Favorites**.
@@ -59,6 +59,17 @@
 - **Synchronized 3-Pane Workspace**: Expandable size-sorted **Directory Tree** with subtree `%` bars, color-coded **File Extension Statistics List** (click any extension to highlight all matching files), and an interactive **Squarified 3D Cushion-Shaded Treemap** with hover tooltips, click-to-select, and double-click subtree zoom with breadcrumbs.
 - **Top 100 Largest Files Finder & Safe Cleanup**: Direct Win32 **Recycle Bin** size/item readout (`SHQueryRecycleBinW`), **Move to Recycle Bin** (`SHFileOperationW` with safety confirm), **Empty Recycle Bin**, Open in Explorer, Open Terminal Here, and Copy Path.
 
+### 📶 Wi-Fi 6E / 7 RF Analyzer & IE Dissector (inSSIDer + NetSpot + WinFi + WifiInfoView Engine)
+- **Native Windows WLAN API (`wlanapi.dll`)**: Multi-adapter selector, connected link Rx/Tx PHY speeds, active scan trigger, auto-refresh (`4s`), and Windows 11 24H2 Location permission guidance.
+- **Deep 802.11 Information Element (IE) Dissector**: Parses raw `WLAN_BSS_ENTRY` beacon IEs — Wi-Fi 4/5/6/6E/7 (`802.11n/ac/ax/be`), exact **2.4 / 5 / 6 GHz** band, channel & **20 / 40 / 80 / 160 / 320 MHz** channel width, **BSS Load** (Connected Stations & Channel Utilization %), **RSN / WPA2 / WPA3-SAE / OWE / PMF**, **WPS Router Model**, **802.11k/v/r Fast Roaming**, Country Code, BSS Color, TSF AP Uptime, OUI Vendor, plus a full lower-pane **Raw IE Hex & Field Inspector**.
+- **Interactive RF Graphs & Smart Channel Advisor**: Raised-cosine **RF Channel Spectrum Overlap Canvas** (2.4 / 5 / 6 GHz), **Live RSSI Signal-Over-Time Chart**, **Channel Interference Scorer (0–100)** highlighting the cleanest channel per band, **Summary Breakdown Mode** (by Channel/Vendor/Gen/Security), and **Wireshark `.pcap` Beacon Frame Export** + CSV/JSON.
+
+### 🔵 Bluetooth Classic & BLE Scanner + Live GATT Explorer (nRF Connect + MS BLE + BluetoothView Engine)
+- **Dual-Stack Discovery**: Native Win32 Radio & Classic BR/EDR enumerator (`BluetoothApis.dll` — Major/Minor/Service Class, Raw CoD, Paired/Connected status) paired with a live **WinRT Active BLE 5.x Advertisement Watcher** (`BluetoothLEAdvertisementWatcher`).
+- **Beacon & Protocol Dissector**: Bluetooth SIG Company ID database + automatic decoding of **Apple iBeacon** (Major/Minor/TxPower), **Apple Continuity / AirPods / Find My / AirTag**, **Microsoft Swift Pair / CDP**, **Google Fast Pair & Eddystone**, **Tile**, and **Samsung SmartTag** + raw Manufacturer Data hex dump.
+- **Live Interactive GATT Explorer**: Click **Inspect GATT** on any connectable BLE device to enumerate Services & Characteristics (`GAP`, `GATT`, `Battery Service`, `Device Information`, vendor services) and read live **Battery %**, device name, manufacturer, and firmware strings.
+- **BLE Signal Timeline, Proximity Radar & Activity Log**: Real-time RSSI dBm chart, concentric **Estimated Distance Radar** (log-distance path loss in meters), Arrival/GATT event log, and CSV/JSON export.
+
 ---
 
 ## 📸 Screenshots
@@ -67,17 +78,21 @@
 | :---: | :---: |
 | ![Live Sensors](docs/screenshots/02_sensors_chart.png) | ![Power and Frequency](docs/screenshots/03_power_freq_pe_cores.png) |
 
-| Flight Recorder (Time-Travel Scrubbing) | Identity-Safe Process Manager (Material 3 Light) |
+| Flight Recorder (Time-Travel Scrubbing) | Identity-Safe Process Manager (shadcn/ui Light) |
 | :---: | :---: |
 | ![Flight Recorder](docs/screenshots/04_flight_recorder.png) | ![Processes Light](docs/screenshots/05_processes_m3_light.png) |
 
-| Pro Hub (M3 Green Phosphor Theme) | Benchmarks & Poll Diagnostics (M3 Amber Phosphor) |
+| Pro Hub (shadcn Green Theme) | Benchmarks & Poll Diagnostics (shadcn Amber) |
 | :---: | :---: |
-| ![Pro Hub Green Phosphor](docs/screenshots/06_pro_hub_green_phosphor.png) | ![Benchmarks Amber Phosphor](docs/screenshots/07_benchmarks_amber_phosphor.png) |
+| ![Pro Hub Green](docs/screenshots/06_pro_hub_green_phosphor.png) | ![Benchmarks Amber](docs/screenshots/07_benchmarks_amber_phosphor.png) |
 
 | Network & IP Scanner (Angry IP Scanner Engine) | Disk Usage Cushion Treemap (WinDirStat Engine) |
 | :---: | :---: |
 | ![IP Scanner](docs/screenshots/08_ip_scanner.png) | ![WinDirStat Cushion Treemap](docs/screenshots/09_windirstat_treemap.png) |
+
+| Wi-Fi 6E / 7 RF Analyzer & Spectrum (inSSIDer / WinFi Engine) | Bluetooth Classic, BLE & GATT Explorer (nRF Connect / BLE Engine) |
+| :---: | :---: |
+| ![Wi-Fi Analyzer](docs/screenshots/10_wifi_analyzer.png) | ![Bluetooth & BLE Scanner](docs/screenshots/11_bluetooth_ble.png) |
 
 ---
 
@@ -92,7 +107,7 @@
 | Built-in Prometheus `/metrics`, REST API & Web UI | 3rd-party | 3rd-party | ❌ | **✅ Built-in** |
 | Flight Recorder (Time-Travel Scrubbing + Trace Save/Load) | ❌ | ❌ | $39.95 | **✅ Built-in** |
 | Identity-Safe Process Manager, Connections, Services, Startup, Disk Space | ❌ | ❌ | ✅ | **✅ Built-in** |
-| Material Design 3 + Green/Amber/Blue/Mono Phosphor Themes | ❌ | ❌ | Phosphor | **✅ Both** |
+| shadcn/ui (Zinc/Light/Green/Amber/Blue/Slate) Design | ❌ | ❌ | Phosphor | **✅ shadcn/ui** |
 | CLI Automated Reports & Sensor Logging | ❌ | Pro Only | ❌ | **✅ Built-in** |
 | CPU & RAM Bandwidth Benchmarks + Thermal Stress Lab | ❌ | ❌ | Basic | **✅ Built-in** |
 | License / Commercial Use | 14-day eval | Paid | Paid Pro | **✅ MIT Open Source** |

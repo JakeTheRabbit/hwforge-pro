@@ -77,3 +77,22 @@ All observations below were collected execution-free via `rea@7.0.0` CLI probes 
 - **Clean-Room Rust Reconstruction (`src/pro/ipscan.rs`, `src/ui/ipscan_view.rs`)**:
   - Zero JVM bloat — native multi-threaded Rust pool (16–256 workers) using direct Win32 `iphlpapi.dll` (`IcmpSendEcho` + `SendARP`), WinSock2 `GetNameInfoW`, RFC 1002 UDP/137 NetBIOS NBSTAT queries, non-blocking TCP port checks, HTTP `Server:`/`<title>` WebDetect, built-in OUI MAC vendor lookup, Wake-on-LAN, persistent comments & favorites, and 5 export formats.
 
+---
+
+## 5. REA Clean-Room Analysis: Wi-Fi 6E/7 Analyzer & Bluetooth/BLE Scanner (Added in v1.2.0)
+
+### Target Binaries & Market Benchmarks Analyzed
+1. **WifiInfoView v3.00 (`WifiInfoView.exe`, x86_64 PE, 423,936 bytes, SHA-256 `3172b8981775dbf0fa5b1ad56a3e369c223a9f20447344cc757c7391c2d59228`)**:
+   - **REA Probes**: `inspect-pe-imports` (`ev_c3bc94b8c93b32e3d5df2b516af070801ec1df38bae3bc6a3f4d8aff2c647f0e`), `inspect-binary-hardening` (`ev_0c19a66e525063be28d699214c621b628b04145949fc85040555bfa51a83587e`).
+   - **Observed Architecture**: UPX-packed Win32 PE dynamically resolving `wlanapi.dll` (`WlanOpenHandle`, `WlanEnumInterfaces`, `WlanScan`, `WlanGetNetworkBssList`, `WlanGetAvailableNetworkList`, `WlanQueryInterface`), raw 802.11 Information Element (IE) hex/field lower pane, Summary Grouping mode (Channel/Vendor/PHY/Speed), and Wireshark `.pcap` IEEE 802.11 Beacon frame export.
+   - **Combined with Market Leaders**: **inSSIDer** (channel overlap spectral masks, interference scoring & cleanest channel advisor, live RSSI time-series), **NetSpot Discover** (2.4/5/6 GHz tri-band telemetry & BSS Load), **WinFi** (deep RSN/WPA3/PMF/802.11k/v/r roaming & WPS device model dissection), and **Acrylic Wi-Fi** (Wi-Fi 6E/7 160/320 MHz channel width & real-time signal charts).
+2. **BluetoothView v1.70 (`BluetoothView.exe`, x86 PE, 42,496 bytes, SHA-256 `0918786d0c1aacd1caeb69b740e2d054ac28b9675e3c6b3edf0500e11eb14145`)**:
+   - **REA Probes**: `inspect-pe-imports` (`ev_56ab3b56a4b4dc639f4425b87f5f01f5f77fc2b0cb66f30ceda560feb6561a4c`), `inspect-binary-hardening` (`ev_28c1a51fdcd6eefcf1d1f2abbc371588f82d452fa83677824adf719f12f17680`), `inspect-pe-resources` (`ev_a973e7818bd7c68e01bdd500f84aca701c0e97b6b643140802453e1848f090f5`).
+   - **Observed Architecture**: UPX-packed Win32 PE using `BluetoothApis.dll` (`BluetoothFindFirstRadio`, `BluetoothGetRadioInfo`, `BluetoothFindFirstDevice`/`NextDevice`), Raw Class of Device (`CoD`) + Major/Minor/Service Class decoding, Hide Paired toggle, and Arrival/Departure Activity Logging.
+   - **Combined with Market Leaders**: **nRF Connect for Desktop** & **Microsoft Bluetooth LE Explorer** (WinRT `BluetoothLEAdvertisementWatcher` active BLE 5.x scanning, Bluetooth SIG Company IDs, Apple iBeacon/Continuity/AirTag/Swift Pair/Fast Pair/Eddystone decoding, interactive live **GATT Service & Characteristic Explorer** with live Battery % & Device Info reads), and **Acrylic Bluetooth LE Analyzer** (live RSSI time-series chart & concentric proximity distance radar in meters).
+
+### Clean-Room Rust Reconstruction
+- **Wi-Fi Analyzer (`src/pro/wifi.rs`, `src/ui/wifi_view.rs`)**: Native `Win32_NetworkManagement_WiFi` (`wlanapi.dll`) engine with full raw 802.11 IE dissector (HT/VHT/HE/EHT 20–320 MHz, RSN WPA2/WPA3/PMF, BSS Load stations & utilization %, 802.11k/v/r, WPS model names, TSF uptime), raised-cosine RF Channel Spectrum Overlap Canvas (2.4 / 5 / 6 GHz), Live RSSI Time-Series Plot, Smart Channel Interference Advisor (0–100 score), Summary Grouping Mode, and Wireshark `.pcap` + CSV/JSON exports.
+- **Bluetooth & BLE Scanner (`src/pro/bluetooth.rs`, `src/ui/bluetooth_view.rs`)**: Dual-stack native Win32 Radio/Classic (`Win32_Devices_Bluetooth`) + WinRT Active BLE Watcher & GATT Explorer (`windows_ble`), beacon/protocol decoder, log-distance proximity radar, live RSSI timeline, Arrival/GATT event log, and CSV/JSON exports.
+
+

@@ -1,4 +1,5 @@
 pub mod bench_procs;
+pub mod bluetooth_view;
 pub mod custom_alerts;
 pub mod flight_view;
 pub mod ipscan_view;
@@ -11,6 +12,7 @@ pub mod sensors_view;
 pub mod summary;
 pub mod tmog_views;
 pub mod tree;
+pub mod wifi_view;
 pub mod windirstat_view;
 
 use crate::model::{AppConfig, SystemInventory, TelemetrySnapshot, TemperatureUnit, UiTheme};
@@ -33,6 +35,8 @@ pub enum ActiveTab {
     Processes,
     Connections,
     IpScanner,
+    WifiAnalyzer,
+    BluetoothScanner,
     StartupApps,
     Services,
     InstalledApps,
@@ -58,6 +62,8 @@ pub struct HwForgeApp {
     flight_state: flight_view::FlightViewState,
     procs_state: processes_view::ProcessesViewState,
     ipscan_state: ipscan_view::IpScanUiState,
+    wifi_state: wifi_view::WifiUiState,
+    bluetooth_state: bluetooth_view::BluetoothUiState,
     windirstat_state: windirstat_view::WinDirStatUiState,
     tmog_state: tmog_views::TmogViewsState,
     bench_procs_state: bench_procs::BenchProcsUiState,
@@ -132,6 +138,8 @@ impl HwForgeApp {
             flight_state: flight_view::FlightViewState::default(),
             procs_state: processes_view::ProcessesViewState::default(),
             ipscan_state,
+            wifi_state: wifi_view::WifiUiState::default(),
+            bluetooth_state: bluetooth_view::BluetoothUiState::default(),
             windirstat_state,
             tmog_state: tmog_views::TmogViewsState::default(),
             bench_procs_state: bench_procs::BenchProcsUiState::new(logical),
@@ -168,18 +176,18 @@ impl eframe::App for HwForgeApp {
         };
         let p = self.palette;
 
-        // Material Design 3 Top App Bar (Surface Container Low)
+        // shadcn/ui Top Header Bar
         let top_frame = egui::Frame::new()
-            .fill(p.surface_container_low)
-            .stroke(Stroke::new(1.0_f32, p.outline_variant.gamma_multiply(0.35)))
+            .fill(p.surface)
+            .stroke(Stroke::new(1.0_f32, p.outline_variant))
             .inner_margin(Margin::symmetric(16, 10));
 
         egui::TopBottomPanel::top("top_header")
             .frame(top_frame)
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("⚡ HWForge Pro").size(18.0).strong().color(p.on_surface));
-                    m3_chip(ui, "M3 • HWiNFO + TMOG + ANGRY IP + WINDIRSTAT", p.primary_container, p.on_primary_container);
+                    ui.label(RichText::new("⚡ HWForge Pro").size(16.0).strong().color(p.on_surface));
+                    m3_chip(ui, "shadcn/ui • HWiNFO + TMOG + IP + DISK + WIFI/BLE", p.surface_container_high, p.on_surface_variant);
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Material 3 + Phosphor Theme Selector
@@ -244,10 +252,10 @@ impl eframe::App for HwForgeApp {
                 });
             });
 
-        // Material Design 3 Bottom Status Bar
+        // shadcn/ui Bottom Status Bar
         let bottom_frame = egui::Frame::new()
-            .fill(p.surface_container_low)
-            .stroke(Stroke::new(1.0_f32, p.outline_variant.gamma_multiply(0.35)))
+            .fill(p.surface)
+            .stroke(Stroke::new(1.0_f32, p.outline_variant))
             .inner_margin(Margin::symmetric(16, 6));
 
         egui::TopBottomPanel::bottom("status_bar")
@@ -294,11 +302,11 @@ impl eframe::App for HwForgeApp {
                 });
             });
 
-        // Material Design 3 Navigation Drawer (Surface Container Low + Stadium Pill Active Indicators)
+        // shadcn/ui Sidebar Navigation (`bg-sidebar` + `1px solid border` + 6px active items)
         let nav_frame = egui::Frame::new()
             .fill(p.surface_container_low)
-            .stroke(Stroke::new(1.0_f32, p.outline_variant.gamma_multiply(0.35)))
-            .inner_margin(Margin::symmetric(12, 12));
+            .stroke(Stroke::new(1.0_f32, p.outline_variant))
+            .inner_margin(Margin::symmetric(10, 12));
 
         egui::SidePanel::left("nav_rail")
             .frame(nav_frame)
@@ -317,6 +325,8 @@ impl eframe::App for HwForgeApp {
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::Processes, &format!("⚙  Processes ({})", snap.top_processes.len())) { self.active_tab = ActiveTab::Processes; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::Connections, "🔌  Connections") { self.active_tab = ActiveTab::Connections; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::IpScanner, "📡  IP Scanner") { self.active_tab = ActiveTab::IpScanner; }
+                    if m3_nav_item(ui, p, self.active_tab == ActiveTab::WifiAnalyzer, "📶  Wi-Fi Analyzer") { self.active_tab = ActiveTab::WifiAnalyzer; }
+                    if m3_nav_item(ui, p, self.active_tab == ActiveTab::BluetoothScanner, "🔵  Bluetooth & BLE") { self.active_tab = ActiveTab::BluetoothScanner; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::StartupApps, "🚀  Startup Apps") { self.active_tab = ActiveTab::StartupApps; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::Services, "🛠  Services") { self.active_tab = ActiveTab::Services; }
                     if m3_nav_item(ui, p, self.active_tab == ActiveTab::InstalledApps, "📦  Installed Apps") { self.active_tab = ActiveTab::InstalledApps; }
@@ -371,6 +381,8 @@ impl eframe::App for HwForgeApp {
                 ),
                 ActiveTab::Connections => tmog_views::render_connections(ui, &snap, &mut self.tmog_state),
                 ActiveTab::IpScanner => ipscan_view::render_ip_scanner(ui, &self.config, p, &mut self.ipscan_state),
+                ActiveTab::WifiAnalyzer => wifi_view::render_wifi_analyzer(ui, p, &mut self.wifi_state),
+                ActiveTab::BluetoothScanner => bluetooth_view::render_bluetooth_scanner(ui, p, &mut self.bluetooth_state),
                 ActiveTab::StartupApps => tmog_views::render_startup_apps(ui, &mut self.tmog_state),
                 ActiveTab::Services => tmog_views::render_services(ui, &mut self.tmog_state),
                 ActiveTab::InstalledApps => tmog_views::render_installed_apps(ui, &mut self.tmog_state),
@@ -406,8 +418,14 @@ impl eframe::App for HwForgeApp {
 
         // Automated GPU framebuffer screenshot (--screenshot=<path.png>)
         if let Some(ref out_path) = self.screenshot_path.clone() {
-            let wait_ms = if self.active_tab == ActiveTab::IpScanner || self.active_tab == ActiveTab::DiskSpace {
-                4500
+            let wait_ms = if matches!(
+                self.active_tab,
+                ActiveTab::IpScanner
+                    | ActiveTab::DiskSpace
+                    | ActiveTab::WifiAnalyzer
+                    | ActiveTab::BluetoothScanner
+            ) {
+                5000
             } else {
                 2400
             };
@@ -435,6 +453,7 @@ impl eframe::App for HwForgeApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.bluetooth_state.engine.stop_ble_watcher();
         self.bench_procs_state.bench.stop_stress();
         let _ = self.config.read().unwrap().save();
         self.controller.stop_flag.store(true, Ordering::Relaxed);
