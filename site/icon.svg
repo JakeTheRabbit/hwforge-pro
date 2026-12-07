@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="6" x2="120" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0b0f19"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="20" y1="18" x2="108" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="52%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="24" y1="42" x2="104" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="6" y="6" width="116" height="116" rx="26" stroke="url(#accent)" stroke-width="4" stroke-opacity="0.85"/>
+  <!-- Caliper fixed jaw + beam + sliding jaw -->
+  <path d="M28 36H100C103.314 36 106 38.6863 106 42V50C106 53.3137 103.314 56 100 56H28V36Z" fill="url(#beam)"/>
+  <path d="M28 36H42V96C42 98.2 40.2 100 38 100H34C30.7 100 28 97.3 28 94V36Z" fill="#38bdf8"/>
+  <path d="M74 36H88V84C88 87.3 85.3 90 82 90H78C75.8 90 74 88.2 74 86V36Z" fill="#818cf8"/>
+  <!-- Precision ruler tick marks -->
+  <path d="M48 42V50M56 42V48M64 42V50M94 42V48" stroke="#0b0f19" stroke-width="3" stroke-linecap="round"/>
+  <!-- Live telemetry pulse between the caliper jaws -->
+  <path d="M45 76H52L56 64L62 86L66 76H71" stroke="#34d399" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
