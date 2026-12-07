@@ -2,6 +2,7 @@ use crate::model::{AppConfig, ProcessEntry, TelemetrySnapshot};
 use crate::sensors::proc_poll::{
     open_file_location, set_priority_verified, terminate_process_verified,
 };
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::M3Palette;
 use crate::ui::table_kit::{
     render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
@@ -49,10 +50,20 @@ pub fn render_processes(
 ) {
     // Top Options Row
     ui.horizontal_wrapped(|ui| {
-        ui.toggle_value(&mut state.tree_view, "Hierarchy Tree");
+        eli5_badge(ui, "procs_identity_safe");
+        ui.toggle_value(&mut state.tree_view, "Hierarchy Tree").eli5_inline(
+            "Parent-Child Process Tree View",
+            "Groups subprocesses underneath the parent app that launched them (like seeing all 25 Chrome tabs nested under one Chrome root).",
+            "Makes it obvious which app actually spawned a mysterious background helper process.",
+            "Visual organization only — switches back to flat sortable list anytime.",
+        );
 
         let mut self_mon = config.read().unwrap().self_monitoring;
-        if ui.checkbox(&mut self_mon, "Self-Monitor HWForge").changed() {
+        if ui
+            .checkbox(&mut self_mon, "Self-Monitor HWForge")
+            .eli5("procs_self_monitor")
+            .changed()
+        {
             let mut c = config.write().unwrap();
             c.self_monitoring = self_mon;
             let _ = c.save();
@@ -94,7 +105,16 @@ pub fn render_processes(
                 ui.ctx().copy_text(txt);
                 state.action_status = Some(format!("Copied {} info to clipboard", proc.name));
             }
-            if ui.small_button("Open Location").clicked() {
+            if ui
+                .small_button("Open Location")
+                .eli5_inline(
+                    "Open Executable Folder in Explorer",
+                    "Opens Windows File Explorer with this program's .exe file highlighted.",
+                    "Great for checking whether a suspicious process lives in a legitimate Program Files folder or a sketchy Temp directory.",
+                    "Read-only — just opens File Explorer.",
+                )
+                .clicked()
+            {
                 open_file_location(&proc.exe_path);
             }
             egui::ComboBox::from_id_salt("proc_prio_cb")
@@ -111,10 +131,18 @@ pub fn render_processes(
                             }
                         }
                     }
-                });
+                })
+                .response
+                .eli5_inline(
+                    "Change Live Process Priority (Verified)",
+                    "Changes how eagerly Windows schedules CPU time for this specific process, verifying its exact PID + start time first.",
+                    "Lower noisy background apps to 'Below Normal'; raise a game or audio app to 'Above Normal' / 'High'.",
+                    "Resets when the app closes (use Power & Affinity Automator to make rules permanent).",
+                );
             if !proc.is_self
                 && ui
                     .small_button(RichText::new("Terminate (Verified)").color(p.error))
+                    .eli5("procs_identity_safe")
                     .clicked()
             {
                 match terminate_process_verified(proc.pid, proc.creation_time) {

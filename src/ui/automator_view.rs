@@ -1,5 +1,6 @@
 use crate::model::{SystemInventory, TelemetrySnapshot};
 use crate::pro::automator::{AutomatorEngine, AutomatorRule, CoreAffinityPreset};
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use egui::{RichText, Ui};
 use std::time::{Duration, Instant};
@@ -45,6 +46,7 @@ pub fn render_automator(
                         .strong()
                         .color(p.on_surface_variant),
                 );
+                eli5_badge(ui, "automator_affinity");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     m3_chip(
                         ui,
@@ -55,7 +57,8 @@ pub fn render_automator(
                         p.surface_container_high,
                         p.tertiary,
                     );
-                    ui.checkbox(&mut st.engine.auto_enforce, "Auto-Enforce Rules (3s)");
+                    ui.checkbox(&mut st.engine.auto_enforce, "Auto-Enforce Rules (3s)")
+                        .eli5("automator_rules");
                 });
             });
 
@@ -64,7 +67,8 @@ pub fn render_automator(
             // Live Windows Power Plan 1-Click Switcher
             let mut plan_to_set: Option<(String, String)> = None;
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Active Windows Power Plan:").size(11.5).color(p.on_surface_variant));
+                ui.label(RichText::new("Active Windows Power Plan:").size(11.5).color(p.on_surface_variant))
+                    .eli5("automator_power_plan");
                 for plan in &st.engine.power_plans {
                     let btn = egui::Button::new(
                         RichText::new(&plan.name)
@@ -73,11 +77,11 @@ pub fn render_automator(
                             .color(if plan.active { p.on_primary } else { p.on_surface_variant }),
                     )
                     .fill(if plan.active { p.primary } else { p.surface_container_high });
-                    if ui.add(btn).clicked() && !plan.active {
+                    if ui.add(btn).eli5("automator_power_plan").clicked() && !plan.active {
                         plan_to_set = Some((plan.guid.clone(), plan.name.clone()));
                     }
                 }
-                if ui.small_button("Refresh Plans").clicked() {
+                if ui.small_button("Refresh Plans").eli5("automator_power_plan").clicked() {
                     st.engine.refresh_power_plans();
                 }
             });
@@ -105,7 +109,8 @@ pub fn render_automator(
                     egui::TextEdit::singleline(&mut st.new_pattern)
                         .hint_text("Process match (e.g. chrome.exe, docker)...")
                         .desired_width(210.0),
-                );
+                )
+                .eli5("automator_rules");
                 egui::ComboBox::from_id_salt("auto_aff_cb")
                     .selected_text(st.new_affinity.label())
                     .width(175.0)
@@ -117,7 +122,9 @@ pub fn render_automator(
                         ] {
                             ui.selectable_value(&mut st.new_affinity, pr, pr.label());
                         }
-                    });
+                    })
+                    .response
+                    .eli5("automator_affinity");
                 egui::ComboBox::from_id_salt("auto_prio_cb")
                     .selected_text(format!("Priority: {}", st.new_priority))
                     .width(135.0)
@@ -125,10 +132,17 @@ pub fn render_automator(
                         for pr in ["Unchanged", "Idle", "Below Normal", "Normal", "Above Normal", "High"] {
                             ui.selectable_value(&mut st.new_priority, pr.to_string(), pr);
                         }
-                    });
+                    })
+                    .response
+                    .eli5_inline(
+                        "Windows Process Priority Class",
+                        "Tells Windows how eagerly to give this app CPU time when multiple programs compete ('Idle/Below Normal' yields to other apps; 'High' jumps ahead).",
+                        "Setting noisy background tasks (Docker, updaters, browsers) to 'Below Normal' prevents them from ever stealing frames from your game.",
+                        "Safe for normal apps. HWForge intentionally omits 'RealTime' to prevent locking up your mouse and keyboard.",
+                    );
 
                 let add_btn = egui::Button::new(RichText::new("+ Add Rule").strong().color(p.on_primary)).fill(p.primary);
-                if ui.add(add_btn).clicked() && !st.new_pattern.trim().is_empty() {
+                if ui.add(add_btn).eli5("automator_rules").clicked() && !st.new_pattern.trim().is_empty() {
                     let pat = st.new_pattern.trim().to_string();
                     st.engine.add_rule(AutomatorRule {
                         id: format!("rule_{}", chrono::Local::now().timestamp_millis()),

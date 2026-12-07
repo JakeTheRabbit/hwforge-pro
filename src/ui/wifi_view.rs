@@ -2,6 +2,7 @@ use crate::pro::wifi::{
     export_wifi_csv, export_wifi_json, export_wifi_pcap, ChannelRecommendation, WifiAnalyzerEngine,
     WifiBand, WifiNetwork,
 };
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use crate::ui::table_kit::{
     render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
@@ -126,6 +127,9 @@ pub fn render_wifi_analyzer(ui: &mut egui::Ui, p: M3Palette, st: &mut WifiUiStat
                     .strong()
                     .color(p.primary),
             );
+            eli5_badge(ui, "wifi_rssi_snr");
+            eli5_badge(ui, "wifi_band_width");
+            eli5_badge(ui, "wifi_bss_load");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let c24 = snap.networks.iter().filter(|n| n.band == WifiBand::Band24Ghz).count();
                 let c5 = snap.networks.iter().filter(|n| n.band == WifiBand::Band5Ghz).count();
@@ -178,12 +182,26 @@ pub fn render_wifi_analyzer(ui: &mut egui::Ui, p: M3Palette, st: &mut WifiUiStat
                     .strong(),
             )
             .fill(p.primary);
-            if ui.add_enabled(!snap.scanning, scan_btn).clicked() {
+            if ui
+                .add_enabled(!snap.scanning, scan_btn)
+                .eli5_inline(
+                    "Active Wi-Fi RF Scan (wlanapi.dll)",
+                    "Asks your Wi-Fi card to actively sweep all 2.4 GHz, 5 GHz, and 6 GHz channels right now to capture fresh beacons and signal levels.",
+                    "Windows caches old scan lists for up to 60 seconds; Active Scan forces real-time RSSI and BSS Load updates.",
+                    "May cause a brief ~50–150 ms ping hiccup during the sweep on some Wi-Fi cards while it hops off-channel.",
+                )
+                .clicked()
+            {
                 st.engine.trigger_scan_async(true);
                 st.last_auto_trigger = Instant::now();
             }
 
-            ui.checkbox(&mut st.auto_scan, "Auto (4s)");
+            ui.checkbox(&mut st.auto_scan, "Auto (4s)").eli5_inline(
+                "Auto-Refresh Wi-Fi Every 4 Seconds",
+                "Reads updated Windows WLAN BSS beacon entries every 4 seconds to feed the live Signal-Over-Time graph.",
+                "Great for walking around with a laptop to map dead zones or watch signal changes live.",
+                "Passive cache read (no lag spikes). Uncheck when you want the table frozen.",
+            );
 
             if ui.button("Clear").clicked() {
                 st.engine.clear();
@@ -192,7 +210,16 @@ pub fn render_wifi_analyzer(ui: &mut egui::Ui, p: M3Palette, st: &mut WifiUiStat
 
             ui.separator();
             ui.label(RichText::new("Export:").size(11.5).color(p.on_surface_variant));
-            if ui.button("Wireshark .pcap").on_hover_text("Export IEEE 802.11 Beacon frames with raw IEs to Desktop").clicked() {
+            if ui
+                .button("Wireshark .pcap")
+                .eli5_inline(
+                    "Export Wireshark .pcap Capture",
+                    "Synthesizes genuine IEEE 802.11 Beacon frames containing each AP's raw Information Elements (IEs) into a standard .pcap file on your Desktop.",
+                    "Open it straight in Wireshark for deep packet-level Wi-Fi 6E/7 RF and security auditing!",
+                    "Writes one local .pcap file. Safe read-only export.",
+                )
+                .clicked()
+            {
                 let bytes = export_wifi_pcap(&snap.networks);
                 st.export_status = Some((save_export_bytes("hwforge_wifi_beacons.pcap", &bytes), Instant::now()));
             }

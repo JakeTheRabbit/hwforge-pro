@@ -3,6 +3,7 @@ use crate::pro::windirstat::{
     compute_squarified_treemap, empty_recycle_bin, format_bytes, move_to_recycle_bin,
     open_in_explorer, open_terminal_here, query_recycle_bin, DiskTree, WinDirStatEngine,
 };
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use egui::{Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use std::collections::HashSet;
@@ -104,9 +105,22 @@ pub fn render_windirstat(
             }
 
             ui.separator();
-            ui.selectable_value(&mut state.view_mode, DiskViewMode::WinDirStat3Pane, "🗺 Tree + Extensions + Treemap");
-            ui.selectable_value(&mut state.view_mode, DiskViewMode::LargestFiles, "🏆 Top 100 Largest Files");
-            ui.checkbox(&mut state.cushion_shading, "3D Cushion");
+            eli5_badge(ui, "disk_treemap");
+            ui.selectable_value(&mut state.view_mode, DiskViewMode::WinDirStat3Pane, "🗺 Tree + Extensions + Treemap")
+                .eli5("disk_treemap");
+            ui.selectable_value(&mut state.view_mode, DiskViewMode::LargestFiles, "🏆 Top 100 Largest Files")
+                .eli5_inline(
+                    "Top 100 Largest Files",
+                    "Shows a flat leaderboard of the 100 biggest individual files inside the scanned drive/folder.",
+                    "Instantly exposes giant forgotten ISOs, screen recordings, VM disks, or installer files.",
+                    "Read-only view until you explicitly choose 'Move to Recycle Bin'.",
+                );
+            ui.checkbox(&mut state.cushion_shading, "3D Cushion").eli5_inline(
+                "3D Cushion Treemap Shading",
+                "Draws soft 3D pillow gradients on each treemap block so nested folders stand out clearly from individual files.",
+                "Classic WinDirStat visual trick that makes huge directory hierarchies effortless to read at a glance.",
+                "Visual rendering option only.",
+            );
 
             ui.separator();
             // Recycle Bin status & Empty action (from WinDirStat REA SHELL32 imports!)
@@ -115,6 +129,12 @@ pub fn render_windirstat(
                 RichText::new(format!("🗑 Recycle Bin: {} ({rb_items} items)", format_bytes(rb_bytes)))
                     .small()
                     .color(p.on_surface_variant),
+            )
+            .eli5_inline(
+                "Windows Recycle Bin Size",
+                "Shows how much disk space is currently sitting inside your Windows Recycle Bin waiting to be freed.",
+                "Deleted files still occupy real SSD space until the Recycle Bin is emptied.",
+                "Clicking 'Empty Bin' asks for confirmation before permanently deleting items in the Recycle Bin.",
             );
             if rb_items > 0 {
                 if state.confirm_empty_bin {

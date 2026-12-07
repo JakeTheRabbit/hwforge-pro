@@ -302,7 +302,7 @@ pub fn m3_linear_progress(
 }
 
 /// shadcn/ui Sidebar Menu Button (`rounded-md` = 6px, strictly left-justified icon + label + optional right badge,
-/// or compact centered icon-only square with tooltip when sidebar is minimized).
+/// or compact centered icon-only square when sidebar is minimized).
 pub fn shadcn_nav_item(
     ui: &mut Ui,
     p: M3Palette,
@@ -311,7 +311,7 @@ pub fn shadcn_nav_item(
     icon: &str,
     label: &str,
     badge: Option<&str>,
-) -> bool {
+) -> egui::Response {
     if collapsed {
         let size = Vec2::new(ui.available_width().min(34.0), 32.0);
         let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -352,11 +352,7 @@ pub fn shadcn_nav_item(
             egui::FontId::proportional(14.5),
             fg,
         );
-        let tip = match badge {
-            Some(b) => format!("{label} ({b})"),
-            None => label.to_string(),
-        };
-        return resp.on_hover_text(tip).clicked();
+        return resp;
     }
 
     let size = Vec2::new(ui.available_width(), 30.0);
@@ -448,5 +444,5 @@ pub fn shadcn_nav_item(
         );
     }
 
-    resp.clicked()
+    resp
 }

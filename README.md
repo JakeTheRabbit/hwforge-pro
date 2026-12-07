@@ -15,7 +15,8 @@
 
 ## 🚀 What's New in v2.0.0 ("Mission Control & Diagnostics Suite")
 
-- **🔍 Global Command Palette & Instant Search (`Ctrl+K`)**: Raycast / VS Code-style fuzzy command palette searching all 24 views, quick actions, multi-pane split layouts, themes, **100+ live hardware sensors**, running processes, Wi-Fi SSIDs, and BLE devices (`Enter` to navigate/copy, `Shift+Enter` to open in a new tab).
+- **📖 Comprehensive ELI5 Help Center (`F1` / `? Help`) & Universal Setting Tooltips (v2.1.0)**: Hover over **every single button, toggle, slider, dropdown, sidebar item, split-screen layout, or `(?)` badge** in the entire app to see a crisp plain-English popover explaining **What it does (ELI5)**, **Why it matters**, and **What it impacts / Safe Guidance**. Press **`F1`** anytime for the searchable ELI5 Encyclopedia, Healthy Numbers Cheat Sheet, and All 25 Tabs & Shortcuts directory (also indexed in `Ctrl+K`!).
+- **🔍 Global Command Palette & Instant Search (`Ctrl+K`)**: Raycast / VS Code-style fuzzy command palette searching all 25 views, ELI5 help entries, quick actions, multi-pane split layouts, themes, **100+ live hardware sensors**, running processes, Wi-Fi SSIDs, and BLE devices (`Enter` to navigate/copy, `Shift+Enter` to open in a new tab).
 - **⏱ Real-Time Bottleneck & Stutter Forensics (`Lag Forensics` — "Why Did My PC Lag?")**: Continuously analyzes every telemetry tick to produce a live **Bottleneck Verdict** (CPU-Bound, GPU-Bound, Thermal Throttling, GPU Power-Cap, RAM Pressure, Disk Queue Stall, or Driver/DPC Latency) with a timestamped anomaly timeline, culprit process attribution, and plain-English fixes.
 - **🔒 Net Guard — Visual Network & Port Inspector + 1-Click Windows Firewall Block/Unblock**: Enriched TCP/UDP sockets with non-blocking **Reverse-DNS**, **Public WAN vs. Private LAN vs. Listening** classification, per-app connection maps, a **New-Connection Watchdog**, and **1-Click Block / Unblock** via Windows Defender Firewall (`netsh advfirewall`, automatic UAC elevation when needed).
 - **📋 Windows Event Log, WHEA Hardware Errors & BSOD Crash Dump Inspector (`Events & BSOD`)**: Pulls Critical/Error System & Application events, auto-tags **WHEA hardware errors, GPU TDR resets (`nvlddmkm`/`amdkmdag`), Kernel-Power 41, and Disk I/O faults**, parses `C:\Windows\Minidump\*.dmp` & `MEMORY.DMP` natively in Rust (`PAGEDU64` stop code decoder), and computes a live **0–10 System Stability Score**.
@@ -119,9 +120,9 @@
 | :---: | :---: |
 | ![Events & BSOD](docs/screenshots/16_events_bsod.png) | ![Power & Affinity Automator](docs/screenshots/17_automator_affinity.png) |
 
-| System Hardware & Software Drift Diff (v2.0) | |
+| System Hardware & Software Drift Diff (v2.0) | Comprehensive ELI5 Help Center & Encyclopedia (v2.1) |
 | :---: | :---: |
-| ![System Drift Diff](docs/screenshots/18_system_drift.png) | |
+| ![System Drift Diff](docs/screenshots/18_system_drift.png) | ![Help & ELI5 Guide](docs/screenshots/19_help_eli5_guide.png) |
 
 ---
 

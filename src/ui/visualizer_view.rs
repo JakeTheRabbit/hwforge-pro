@@ -3,6 +3,7 @@ use crate::pro::bench::{BenchStressState, SavedBenchmarkRun};
 use crate::pro::bluetooth::BluetoothScannerEngine;
 use crate::pro::flight_recorder::FlightRecorder;
 use crate::pro::wifi::WifiAnalyzerEngine;
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use egui::{Color32, Pos2, RichText, Stroke, Ui, Vec2};
 use egui_plot::{Bar, BarChart, HLine, Legend, Line, Plot, PlotPoints, Points};
@@ -237,6 +238,7 @@ pub fn render_visualizer(
                     .strong()
                     .color(p.on_surface_variant),
             );
+            eli5_badge(ui, "visualizer_studio");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 m3_chip(
                     ui,
@@ -258,7 +260,7 @@ pub fn render_visualizer(
                 RichText::new("+ New Custom Graph").strong().color(p.on_primary),
             )
             .fill(p.primary);
-            if ui.add(new_btn).clicked() {
+            if ui.add(new_btn).eli5("visualizer_studio").clicked() {
                 let id = format!("chart_{}", std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis())

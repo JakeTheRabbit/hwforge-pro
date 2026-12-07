@@ -1,4 +1,5 @@
 use crate::model::{SystemInventory, TelemetrySnapshot, TemperatureUnit};
+use crate::ui::help_kb::eli5_badge;
 use crate::ui::m3::{m3_card, m3_chip, m3_linear_progress, M3Palette};
 use egui::{CornerRadius, Margin, RichText, Stroke, Ui, Vec2};
 
@@ -20,6 +21,7 @@ pub fn render_summary(
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("⚠ MEMORY DIAGNOSTIC").strong().color(p.warning));
+                        eli5_badge(ui, "hw_xmp_expo");
                         ui.label(RichText::new(warn).color(p.on_warning_container));
                     });
                 });
@@ -37,6 +39,7 @@ pub fn render_summary(
                         m3_chip(ui, &format!("{} P-Cores + {} E-Cores", inv.cpu.performance_cores, inv.cpu.efficiency_cores), p.secondary_container, p.on_secondary_container);
                     }
                     m3_chip(ui, &format!("Socket {}", inv.cpu.socket), p.surface_container_high, p.on_surface_variant);
+                    eli5_badge(ui, "hw_cpu_topology");
                 });
                 ui.add_space(10.0);
 

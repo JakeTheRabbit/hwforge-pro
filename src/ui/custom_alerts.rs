@@ -2,6 +2,7 @@ use crate::model::{
     AlertCondition, AlertRule, AppConfig, CustomSensorDef, SensorKind, TelemetrySnapshot,
 };
 use crate::sensors::formula::evaluate_formula;
+use crate::ui::help_kb::Eli5Ext;
 use egui::{Color32, CornerRadius, RichText, Stroke, Ui};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -111,8 +112,8 @@ pub fn render_custom_alerts(
                     });
                     ui.end_row();
 
-                    ui.label("Formula:");
-                    ui.text_edit_singleline(&mut state.new_c_expr);
+                    ui.label("Formula:").eli5("custom_formula");
+                    ui.text_edit_singleline(&mut state.new_c_expr).eli5("custom_formula");
                     ui.end_row();
                 });
 
@@ -131,7 +132,7 @@ pub fn render_custom_alerts(
                     }
                 }
 
-                if ui.button("➕ Add Custom Sensor").clicked() && !state.new_c_name.trim().is_empty() {
+                if ui.button("➕ Add Custom Sensor").eli5("custom_formula").clicked() && !state.new_c_name.trim().is_empty() {
                     let slug = state
                         .new_c_name
                         .to_lowercase()
@@ -217,27 +218,32 @@ pub fn render_custom_alerts(
                         });
                     ui.end_row();
 
-                    ui.label("Condition:");
+                    ui.label("Condition:").eli5("custom_alerts");
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut state.new_a_cond, AlertCondition::GreaterThan, "> Greater Than");
-                        ui.selectable_value(&mut state.new_a_cond, AlertCondition::LessThan, "< Less Than");
-                        ui.add(egui::TextEdit::singleline(&mut state.new_a_thresh).desired_width(70.0));
+                        ui.selectable_value(&mut state.new_a_cond, AlertCondition::GreaterThan, "> Greater Than")
+                            .eli5("custom_alerts");
+                        ui.selectable_value(&mut state.new_a_cond, AlertCondition::LessThan, "< Less Than")
+                            .eli5("custom_alerts");
+                        ui.add(egui::TextEdit::singleline(&mut state.new_a_thresh).desired_width(70.0))
+                            .eli5("custom_alerts");
                     });
                     ui.end_row();
 
-                    ui.label("Cooldown / Audio:");
+                    ui.label("Cooldown / Audio:").eli5("custom_alerts");
                     ui.horizontal(|ui| {
-                        ui.add(egui::DragValue::new(&mut state.new_a_cooldown).range(5..=3600).suffix(" s"));
-                        ui.checkbox(&mut state.new_a_sound, "Beep");
+                        ui.add(egui::DragValue::new(&mut state.new_a_cooldown).range(5..=3600).suffix(" s"))
+                            .eli5("custom_alerts");
+                        ui.checkbox(&mut state.new_a_sound, "Beep").eli5("custom_alerts");
                     });
                     ui.end_row();
 
-                    ui.label("Command (opt):");
-                    ui.add(egui::TextEdit::singleline(&mut state.new_a_cmd).hint_text("e.g. curl ... {sensor} {value}"));
+                    ui.label("Command (opt):").eli5("custom_alerts");
+                    ui.add(egui::TextEdit::singleline(&mut state.new_a_cmd).hint_text("e.g. curl ... {sensor} {value}"))
+                        .eli5("custom_alerts");
                     ui.end_row();
                 });
 
-                if ui.button("➕ Add Alert Rule").clicked() {
+                if ui.button("➕ Add Alert Rule").eli5("custom_alerts").clicked() {
                     if let Ok(th) = state.new_a_thresh.trim().parse::<f64>() {
                         let mut c = config.write().unwrap();
                         c.alert_rules.push(AlertRule {

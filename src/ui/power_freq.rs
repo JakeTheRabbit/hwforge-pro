@@ -1,4 +1,5 @@
 use crate::model::{SystemInventory, TelemetrySnapshot, TemperatureUnit};
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use egui::{Color32, CornerRadius, RichText, Stroke, Ui, Vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,9 +31,17 @@ pub fn render_power_freq(
         // Header & Core View Selector
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("⚡ POWER, FREQUENCY & P/E CORE TOPOLOGY").strong().color(Color32::from_rgb(56, 189, 248)));
+            eli5_badge(ui, "hw_cpu_topology");
             ui.separator();
-            ui.selectable_value(&mut state.mode, CoreViewMode::HybridSplit, "P-Core vs E-Core Split");
-            ui.selectable_value(&mut state.mode, CoreViewMode::AllLogical, "All Logical Threads Grid");
+            ui.selectable_value(&mut state.mode, CoreViewMode::HybridSplit, "P-Core vs E-Core Split")
+                .eli5("hw_cpu_topology");
+            ui.selectable_value(&mut state.mode, CoreViewMode::AllLogical, "All Logical Threads Grid")
+                .eli5_inline(
+                    "All Logical Threads View",
+                    "Shows every individual hardware thread side-by-side in one flat numbered grid.",
+                    "Great for spotting whether a single thread is pegged at 100% (classic single-threaded game bottleneck) while the rest sit idle.",
+                    "Display mode only.",
+                );
         });
         ui.add_space(6.0);
 

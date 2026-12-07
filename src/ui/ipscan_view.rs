@@ -4,6 +4,7 @@ use crate::pro::ipscan::{
     export_scan_results, parse_ports, send_wake_on_lan, FeederMode, HostScanResult, IpScanConfig,
     IpScannerEngine,
 };
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, m3_linear_progress, M3Palette};
 use egui::{Color32, RichText, Ui};
 use std::net::Ipv4Addr;
@@ -177,15 +178,52 @@ pub fn render_ip_scanner(
 
         // Fetchers & Ports Row
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("TCP Ports:").small());
-            ui.add(egui::TextEdit::singleline(&mut state.ports_input).desired_width(260.0));
+            eli5_badge(ui, "ipscan_engine");
+            ui.label(RichText::new("TCP Ports:").small()).eli5_inline(
+                "TCP Port Scan List",
+                "Comma-separated port numbers (or ranges like 8000-8010) to check on each live host (e.g. 22=SSH, 80/443=Web, 445=Windows Files, 3389=RDP).",
+                "Reveals which services each device on your network is running.",
+                "Adding many ports increases scan time proportionally.",
+            );
+            ui.add(egui::TextEdit::singleline(&mut state.ports_input).desired_width(250.0))
+                .eli5("ipscan_engine");
             ui.label(RichText::new("Threads:").small());
-            ui.add(egui::Slider::new(&mut state.threads, 16..=256));
-            ui.checkbox(&mut state.resolve_hostname, "DNS");
-            ui.checkbox(&mut state.fetch_mac, "MAC/Vendor");
-            ui.checkbox(&mut state.fetch_netbios, "NetBIOS");
-            ui.checkbox(&mut state.fetch_web_detect, "WebDetect");
-            ui.checkbox(&mut state.tcp_ping_fallback, "TCP Ping");
+            ui.add(egui::Slider::new(&mut state.threads, 16..=256)).eli5_inline(
+                "Scanner Worker Threads (16–256)",
+                "How many IP addresses HWForge probes simultaneously in parallel.",
+                "128–256 threads scans an entire /24 home subnet (254 IPs) in under 2 seconds!",
+                "Lower to 32–64 on fragile Wi-Fi routers that drop packets under heavy bursts.",
+            );
+            ui.checkbox(&mut state.resolve_hostname, "DNS").eli5_inline(
+                "Reverse DNS Hostname Lookup",
+                "Asks your router/DNS server for each IP address's friendly domain/host name (via GetNameInfoW).",
+                "Turns cryptic IPs like 192.168.1.42 into readable names like 'nas.local' or 'living-room-tv'.",
+                "Adds slight time per live host if your router has no PTR records.",
+            );
+            ui.checkbox(&mut state.fetch_mac, "MAC/Vendor").eli5_inline(
+                "Layer-2 ARP MAC Address & Hardware Vendor",
+                "Reads each LAN device's hardware MAC address via Windows SendARP and matches its OUI prefix to the manufacturer (Apple, Intel, Ubiquiti, Synology...).",
+                "Instantly identifies mystery devices on your Wi-Fi even if they hide their hostname.",
+                "Works on your local subnet (L2 broadcast domain) only; zero extra risk.",
+            );
+            ui.checkbox(&mut state.fetch_netbios, "NetBIOS").eli5_inline(
+                "Windows NetBIOS Name Query (UDP 137)",
+                "Sends a classic Windows NBSTAT query to discover Windows PC/Workgroup names on your LAN.",
+                "Finds Windows computer names even when router DNS doesn't know them.",
+                "Fast local UDP probe on port 137.",
+            );
+            ui.checkbox(&mut state.fetch_web_detect, "WebDetect").eli5_inline(
+                "HTTP Web Server & Page Title Detector",
+                "When port 80/8080/8000/3000/5000 is open, grabs the HTTP Server header and HTML <title> tag.",
+                "Shows you immediately if an IP is your router admin panel, Home Assistant, Plex, or a printer UI.",
+                "Performs one safe HTTP GET / request on open web ports.",
+            );
+            ui.checkbox(&mut state.tcp_ping_fallback, "TCP Ping").eli5_inline(
+                "TCP Ping Fallback (Stealth Hosts)",
+                "If a device ignores normal ICMP ping (common with Windows Firewall), tries a quick TCP handshake on port 80/443/445 to see if it's alive.",
+                "Discovers firewalled Windows PCs and phones that look 'dead' to ordinary ping.",
+                "Takes slightly longer on empty IP addresses.",
+            );
         });
 
         // Saved Favorites Row

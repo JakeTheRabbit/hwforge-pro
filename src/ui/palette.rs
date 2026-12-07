@@ -1,6 +1,7 @@
 use crate::model::{TelemetrySnapshot, TemperatureUnit, UiTheme};
 use crate::pro::bluetooth::BluetoothScannerEngine;
 use crate::pro::wifi::WifiAnalyzerEngine;
+use crate::ui::help_kb::HELP_ENTRIES;
 use crate::ui::m3::M3Palette;
 use crate::ui::{ActiveTab, SplitLayout, NAV_CATEGORIES};
 use egui::{Align2, Color32, CornerRadius, Key, Margin, RichText, Sense, Stroke, Vec2};
@@ -120,9 +121,25 @@ pub fn render_command_palette(
         });
     }
 
-    // 3. Live Sensors (copy value on Enter)
+    // 3. Live Sensors & ELI5 Help Entries (when typing a query)
     let q_trimmed = st.query.trim().to_lowercase();
     if !q_trimmed.is_empty() {
+        for entry in HELP_ENTRIES {
+            if entry.title.to_lowercase().contains(&q_trimmed)
+                || entry.what_it_does.to_lowercase().contains(&q_trimmed)
+                || entry.category.to_lowercase().contains(&q_trimmed)
+            {
+                all_items.push(PaletteItem {
+                    category: "ELI5 Help",
+                    title: entry.title.to_string(),
+                    subtitle: entry.what_it_does.to_string(),
+                    action: PaletteAction::Navigate(
+                        entry.related_tab.unwrap_or(ActiveTab::HelpGuide),
+                        shift,
+                    ),
+                });
+            }
+        }
         for r in snap.readings.values() {
             let val_str = r.format_val_with_unit(r.current, temp_unit);
             all_items.push(PaletteItem {

@@ -1,5 +1,6 @@
 use crate::model::{SystemInventory, TelemetrySnapshot, TemperatureUnit};
 use crate::pro::bench::{BenchStressState, SavedBenchmarkRun};
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use egui::{Color32, RichText, Ui};
 use egui_plot::{Bar, BarChart, Legend, Plot};
@@ -105,7 +106,11 @@ pub fn render_bench_procs(
                     .color(p.on_primary),
             )
             .fill(p.primary);
-            if ui.add_enabled(!any_running, run_all_btn).clicked() {
+            if ui
+                .add_enabled(!any_running, run_all_btn)
+                .eli5("bench_9domain")
+                .clicked()
+            {
                 state.bench.start_full_suite(
                     inv,
                     snap,
@@ -122,14 +127,22 @@ pub fn render_bench_procs(
             }
 
             ui.separator();
+            eli5_badge(ui, "bench_9domain");
             ui.label(RichText::new("Save Run:").size(11.5).color(p.on_surface_variant));
             ui.add(
                 egui::TextEdit::singleline(&mut state.save_label)
                     .hint_text("Label (e.g. XMP 3200 / Wi-Fi 5GHz)...")
                     .desired_width(190.0),
+            )
+            .eli5_inline(
+                "Save Benchmark Snapshot for Later Comparison",
+                "Stores all 9 domain scores plus your hardware specs into %APPDATA%\\HWForge\\benchmarks.json under a custom label.",
+                "Run once before an upgrade/tweak (e.g. 'Before XMP' or 'Old Router') and once after to see exact % speedups!",
+                "Writes one local JSON record.",
             );
             if ui
                 .add_enabled(live_run.overall_score > 0 && !any_running, egui::Button::new("Save Snapshot"))
+                .eli5("bench_9domain")
                 .clicked()
             {
                 let lbl = if state.save_label.trim().is_empty() {
@@ -168,10 +181,10 @@ pub fn render_bench_procs(
 
     // ─── Sub-View Switcher ────────────────────────────────────────────────────
     ui.horizontal_wrapped(|ui| {
-        for (sv, lbl) in [
-            (BenchSubView::SuiteGrid, "All 9 Hardware & Network Tests"),
-            (BenchSubView::CompareHistory, "Compare & Saved History"),
-            (BenchSubView::StressAndDiag, "Thermal Stress Lab & Poll Timing"),
+        for (sv, lbl, key) in [
+            (BenchSubView::SuiteGrid, "All 9 Hardware & Network Tests", "bench_9domain"),
+            (BenchSubView::CompareHistory, "Compare & Saved History", "bench_9domain"),
+            (BenchSubView::StressAndDiag, "Thermal Stress Lab & Poll Timing", "bench_stress"),
         ] {
             let active = state.sub_view == sv;
             let btn = egui::Button::new(
@@ -181,7 +194,7 @@ pub fn render_bench_procs(
                     .color(if active { p.on_primary } else { p.on_surface_variant }),
             )
             .fill(if active { p.primary } else { p.surface_container_high });
-            if ui.add(btn).clicked() {
+            if ui.add(btn).eli5(key).clicked() {
                 state.sub_view = sv;
             }
         }

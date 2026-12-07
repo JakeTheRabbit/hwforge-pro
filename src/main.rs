@@ -257,6 +257,7 @@ fn main() {
         Some("benchmarks") | Some("bench") => ui::ActiveTab::Benchmarks,
         Some("custom") | Some("alerts") => ui::ActiveTab::CustomAlerts,
         Some("pro") => ui::ActiveTab::ProHub,
+        Some("help") | Some("guide") | Some("eli5") => ui::ActiveTab::HelpGuide,
         _ if opts.sensors_only => ui::ActiveTab::Sensors,
         _ => ui::ActiveTab::Summary,
     };

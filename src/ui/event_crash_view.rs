@@ -1,4 +1,5 @@
 use crate::pro::event_crash::EventCrashEngine;
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use crate::ui::table_kit::{
     render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
@@ -47,6 +48,10 @@ pub fn render_event_crash(ui: &mut Ui, p: M3Palette, st: &mut EventCrashUiState)
                     .strong()
                     .color(p.on_surface_variant),
             );
+            eli5_badge(ui, "events_stability");
+            eli5_badge(ui, "events_whea");
+            eli5_badge(ui, "events_tdr");
+            eli5_badge(ui, "events_bsod");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let score_col = if snap.reliability_score >= 8.0 {
                     p.success
@@ -72,7 +77,7 @@ pub fn render_event_crash(ui: &mut Ui, p: M3Palette, st: &mut EventCrashUiState)
                     .color(p.on_primary),
             )
             .fill(p.primary);
-            if ui.add_enabled(!snap.scanning, btn).clicked() {
+            if ui.add_enabled(!snap.scanning, btn).eli5("events_stability").clicked() {
                 st.engine.refresh_async();
             }
             if snap.scanning {

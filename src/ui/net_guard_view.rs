@@ -1,5 +1,6 @@
 use crate::model::TelemetrySnapshot;
 use crate::pro::net_guard::NetGuardEngine;
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use crate::ui::table_kit::{
     render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
@@ -75,6 +76,8 @@ pub fn render_net_guard(
                     .strong()
                     .color(p.on_surface_variant),
             );
+            eli5_badge(ui, "netguard_scopes");
+            eli5_badge(ui, "netguard_firewall");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 m3_chip(ui, &format!("{} Sockets ({pub_cnt} WAN • {lis_cnt} Listen)", st.engine.connections.len()), p.surface_container_high, p.on_surface_variant);
                 m3_chip(ui, &format!("{} Firewall Blocks", st.engine.blocked_rules.len()), p.surface_container_high, if st.engine.blocked_rules.is_empty() { p.on_surface_variant } else { p.error });
@@ -83,21 +86,30 @@ pub fn render_net_guard(
         ui.add_space(6.0);
 
         ui.horizontal_wrapped(|ui| {
-            for (sv, lbl) in [
-                (NetGuardSubView::LiveSockets, "Live Sockets & Reverse-DNS"),
-                (NetGuardSubView::AppMapAndFirewall, "Per-App Map & Firewall Control"),
-                (NetGuardSubView::WatchdogAlerts, &format!("New External Alerts ({})", st.engine.alerts.len())),
+            for (sv, lbl, key) in [
+                (NetGuardSubView::LiveSockets, "Live Sockets & Reverse-DNS".to_string(), "netguard_scopes"),
+                (NetGuardSubView::AppMapAndFirewall, "Per-App Map & Firewall Control".to_string(), "netguard_firewall"),
+                (NetGuardSubView::WatchdogAlerts, format!("New External Alerts ({})", st.engine.alerts.len()), "netguard_watchdog"),
             ] {
                 let active = st.sub_view == sv;
                 let btn = egui::Button::new(
                     RichText::new(lbl).size(11.5).strong().color(if active { p.on_primary } else { p.on_surface_variant }),
                 )
                 .fill(if active { p.primary } else { p.surface_container_high });
-                if ui.add(btn).clicked() {
+                if ui.add(btn).eli5(key).clicked() {
                     st.sub_view = sv;
                 }
             }
-            if ui.button("Refresh Now").clicked() {
+            if ui
+                .button("Refresh Now")
+                .eli5_inline(
+                    "Force Refresh Sockets & Firewall Rules",
+                    "Immediately re-reads all open TCP/UDP connections and your active Windows Firewall block rules.",
+                    "Net Guard auto-refreshes every 2 seconds; click this right after blocking/unblocking an app to verify.",
+                    "Read-only snapshot.",
+                )
+                .clicked()
+            {
                 st.engine.refresh_firewall_rules();
                 st.engine.refresh(snap);
                 st.last_refresh = Instant::now();

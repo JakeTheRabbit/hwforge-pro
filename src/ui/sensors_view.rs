@@ -2,6 +2,7 @@ use crate::model::{
     AppConfig, BaselineSnapshot, SensorKind, SensorOverride, TelemetrySnapshot,
 };
 use crate::sensors::TelemetryController;
+use crate::ui::help_kb::Eli5Ext;
 use chrono::Local;
 use egui::{Color32, CornerRadius, RichText, Stroke, Ui, Vec2};
 use egui_plot::{Legend, Line, Plot, PlotPoints};
@@ -80,9 +81,10 @@ pub fn render_sensors(
 
         ui.separator();
         let mut poll_ms = config.read().unwrap().poll_interval_ms;
-        ui.label("Poll:");
+        ui.label("Poll:").eli5("sensor_poll_rate");
         if ui
             .add(egui::Slider::new(&mut poll_ms, 200..=3000).suffix(" ms"))
+            .eli5("sensor_poll_rate")
             .changed()
         {
             let mut c = config.write().unwrap();
@@ -91,10 +93,19 @@ pub fn render_sensors(
         }
 
         ui.separator();
-        ui.toggle_value(&mut state.show_plot, "📈 Chart");
+        ui.toggle_value(&mut state.show_plot, "📈 Chart").eli5_inline(
+            "Multi-Series Live Sensor Chart",
+            "Toggles the interactive live graph above the sensor table showing every sensor you checked under 'Plot'.",
+            "Lets you compare temperatures, clocks, and Watts over time on one shared timeline.",
+            "Visual only — drag to zoom, double-click to reset axes.",
+        );
 
         let mut sh = show_hidden;
-        if ui.toggle_value(&mut sh, "👁 Show Hidden").changed() {
+        if ui
+            .toggle_value(&mut sh, "👁 Show Hidden")
+            .eli5("sensor_customize")
+            .changed()
+        {
             let mut c = config.write().unwrap();
             c.show_hidden_sensors = sh;
             let _ = c.save();
@@ -103,17 +114,24 @@ pub fn render_sensors(
 
     // Logging + Baseline Diff Bar
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Logger:").small().strong());
-        ui.add(egui::TextEdit::singleline(&mut state.log_path_input).desired_width(180.0));
+        ui.label(RichText::new("Logger:").small().strong()).eli5("sensor_logging");
+        ui.add(egui::TextEdit::singleline(&mut state.log_path_input).desired_width(180.0))
+            .eli5("sensor_logging");
         egui::ComboBox::from_id_salt("log_fmt_cb")
             .selected_text(if state.log_format == 1 { "Fmt 1 (Sensor|Label)" } else { "Fmt 0 (Std)" })
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut state.log_format, 1, "Format 1 (Sensor|Label)");
                 ui.selectable_value(&mut state.log_format, 0, "Format 0 (HWiNFO Std)");
-            });
+            })
+            .response
+            .eli5("sensor_logging");
 
         if snap.logging_active {
-            if ui.button(RichText::new("⏹ Stop Log").color(Color32::from_rgb(248, 113, 113))).clicked() {
+            if ui
+                .button(RichText::new("⏹ Stop Log").color(Color32::from_rgb(248, 113, 113)))
+                .eli5("sensor_logging")
+                .clicked()
+            {
                 controller.stop_logging();
             }
             ui.label(
@@ -121,7 +139,7 @@ pub fn render_sensors(
                     .small()
                     .color(Color32::from_rgb(34, 197, 94)),
             );
-        } else if ui.button("⏺ Log CSV/JSONL").clicked() {
+        } else if ui.button("⏺ Log CSV/JSONL").eli5("sensor_logging").clicked() {
             match controller.start_logging(&state.log_path_input, state.log_format) {
                 Ok(()) => state.log_error = None,
                 Err(e) => state.log_error = Some(e),
@@ -133,7 +151,7 @@ pub fn render_sensors(
 
         ui.separator();
         // Baseline Snapshot & Live Delta Comparison
-        if ui.button("📸 Capture Baseline (Δ)").on_hover_text("Snapshot current sensor values to see live Δ deltas").clicked() {
+        if ui.button("📸 Capture Baseline (Δ)").eli5("sensor_baseline").clicked() {
             let values: HashMap<String, f64> = snap
                 .readings
                 .iter()
@@ -147,7 +165,7 @@ pub fn render_sensors(
         }
         if let Some(ref base) = state.baseline {
             ui.label(RichText::new(format!("Baseline @ {}", base.label)).small().color(Color32::from_rgb(56, 189, 248)));
-            if ui.small_button("✕ Clear Δ").clicked() {
+            if ui.small_button("✕ Clear Δ").eli5("sensor_baseline").clicked() {
                 state.baseline = None;
             }
         }
@@ -163,16 +181,20 @@ pub fn render_sensors(
             .inner_margin(8.0)
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(format!("Customize [{edit_id}]:")).strong().small());
+                    ui.label(RichText::new(format!("Customize [{edit_id}]:")).strong().small())
+                        .eli5("sensor_customize");
                     ui.label(RichText::new("Name:").small());
-                    ui.add(egui::TextEdit::singleline(&mut state.edit_label).desired_width(170.0));
+                    ui.add(egui::TextEdit::singleline(&mut state.edit_label).desired_width(170.0))
+                        .eli5("sensor_customize");
                     ui.label(RichText::new("Scale:").small());
-                    ui.add(egui::TextEdit::singleline(&mut state.edit_scale).desired_width(50.0));
+                    ui.add(egui::TextEdit::singleline(&mut state.edit_scale).desired_width(50.0))
+                        .eli5("sensor_customize");
                     ui.label(RichText::new("Offset:").small());
-                    ui.add(egui::TextEdit::singleline(&mut state.edit_offset).desired_width(50.0));
-                    ui.checkbox(&mut state.edit_hidden, "Hidden");
+                    ui.add(egui::TextEdit::singleline(&mut state.edit_offset).desired_width(50.0))
+                        .eli5("sensor_customize");
+                    ui.checkbox(&mut state.edit_hidden, "Hidden").eli5("sensor_customize");
 
-                    if ui.button("💾 Save").clicked() {
+                    if ui.button("💾 Save").eli5("sensor_customize").clicked() {
                         let scale = state.edit_scale.trim().parse::<f64>().unwrap_or(1.0);
                         let offset = state.edit_offset.trim().parse::<f64>().unwrap_or(0.0);
                         let custom_label = if state.edit_label.trim().is_empty() {

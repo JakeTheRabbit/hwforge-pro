@@ -4,6 +4,7 @@ use crate::pro::dossier::{export_diagnostic_html, generate_diagnostic_markdown};
 use crate::pro::event_crash::EventCrashState;
 use crate::pro::forensics::{AnomalySeverity, ForensicsEngine};
 use crate::pro::wifi::WifiScanState;
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, m3_linear_progress, M3Palette};
 use crate::ui::table_kit::{
     render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
@@ -56,6 +57,7 @@ pub fn render_forensics(
                     .strong()
                     .color(p.on_surface_variant),
             );
+            eli5_badge(ui, "forensics_verdict");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let verdict_col = if engine.summary.status.contains("Healthy") {
                     p.success
@@ -85,12 +87,21 @@ pub fn render_forensics(
             ui.label(RichText::new(&engine.summary.top_culprit).size(12.0).strong().color(p.on_surface));
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Clear Log").clicked() {
+                if ui
+                    .button("Clear Log")
+                    .eli5_inline(
+                        "Clear Anomaly Timeline",
+                        "Wipes the recorded list of lag spikes, thermal throttles, and I/O stalls from this session.",
+                        "Useful right before testing a fix so you only see fresh anomalies.",
+                        "In-memory list only — never changes system settings.",
+                    )
+                    .clicked()
+                {
                     engine.clear();
                 }
                 if ui
                     .button("Save HTML Dossier")
-                    .on_hover_text("Export self-contained shadcn Dark HTML diagnostic report to Desktop")
+                    .eli5("top_dossier")
                     .clicked()
                 {
                     let md = generate_diagnostic_markdown(inv, snap, engine, ev_crash, wifi, latest_bench, temp_unit);
@@ -110,7 +121,12 @@ pub fn render_forensics(
                 .fill(p.primary);
                 if ui
                     .add(md_btn)
-                    .on_hover_text("Copy complete paste-ready Markdown tech-support report to clipboard")
+                    .eli5_inline(
+                        "Copy Diagnostic Dossier (Markdown)",
+                        "Copies a complete plain-text Markdown health report (specs, NVMe SMART, bottleneck verdict, crashes, Wi-Fi, benchmarks) to your clipboard.",
+                        "Paste directly into Reddit, Discord, or GitHub Issues so helpers instantly have all the facts.",
+                        "Clipboard only — zero data uploaded.",
+                    )
                     .clicked()
                 {
                     let md = generate_diagnostic_markdown(inv, snap, engine, ev_crash, wifi, latest_bench, temp_unit);

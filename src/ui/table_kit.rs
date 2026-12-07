@@ -1,3 +1,4 @@
+use crate::ui::help_kb::Eli5Ext;
 use crate::ui::m3::M3Palette;
 use egui::{Color32, CornerRadius, CursorIcon, Margin, RichText, Sense, Stroke, Ui, Vec2};
 use std::time::{Duration, Instant};
@@ -302,6 +303,12 @@ pub fn render_resizable_table(
             egui::TextEdit::singleline(&mut st.global_search)
                 .hint_text("Search all columns...")
                 .desired_width(180.0),
+        )
+        .eli5_inline(
+            "Global Table Search",
+            "Instantly hides any row that doesn't contain what you type anywhere across all columns.",
+            "Lets you zero in on a specific app, port, sensor, or error message in milliseconds.",
+            "Display filter only — never deletes or changes any underlying data.",
         );
 
         let fcnt = st.active_filter_count();
@@ -326,20 +333,40 @@ pub fn render_resizable_table(
         });
         if ui
             .add(flt_btn)
-            .on_hover_text("Filter every column (supports >50, <-60, !exclude, a|b)")
+            .eli5_inline(
+                "Per-Column Smart Filters",
+                "Opens an individual filter box under every column header. Supports math operators (>50, <=70), exclusions (!chrome), and OR lists (tcp|udp).",
+                "Find exact needles in huge tables — like 'only Public WAN ports > 1024 excluding chrome'.",
+                "Non-destructive visual filter. Click 'Clear Filters' anytime to show everything again.",
+            )
             .clicked()
         {
             st.show_col_filters = !st.show_col_filters;
         }
 
-        if fcnt > 0 && ui.small_button("Clear Filters").clicked() {
+        if fcnt > 0
+            && ui
+                .small_button("Clear Filters")
+                .eli5_inline(
+                    "Clear All Column Filters",
+                    "Resets every active column filter back to blank so all rows reappear.",
+                    "Quickly undo narrow filtering without clearing boxes one by one.",
+                    "Display only.",
+                )
+                .clicked()
+        {
             st.clear_filters();
         }
 
         ui.separator();
         if ui
             .small_button("Copy Markdown")
-            .on_hover_text("Copy filtered table as clean GitHub/Notion Markdown")
+            .eli5_inline(
+                "Copy Filtered Table as Markdown",
+                "Copies every currently visible row into a neat GitHub/Reddit/Notion-ready Markdown table.",
+                "Great for sharing clean tables in bug reports, Discord help channels, or documentation.",
+                "Clipboard only — respects your current sort order and active filters.",
+            )
             .clicked()
         {
             let md = format_table_markdown(cols, &filtered);
@@ -347,7 +374,12 @@ pub fn render_resizable_table(
         }
         if ui
             .small_button("Copy Excel/TSV")
-            .on_hover_text("Copy filtered table as TSV (pastes into Excel/Sheets columns)")
+            .eli5_inline(
+                "Copy Filtered Table for Excel / Google Sheets",
+                "Copies visible rows as Tab-Separated Values (TSV) that paste cleanly into spreadsheet cells.",
+                "Lets you chart, pivot, or archive live data in Excel or Google Sheets in one paste.",
+                "Clipboard only.",
+            )
             .clicked()
         {
             let tsv = format_table_tsv(cols, &filtered);
@@ -355,7 +387,12 @@ pub fn render_resizable_table(
         }
         if ui
             .small_button("Reset Cols")
-            .on_hover_text("Reset all resized column widths (drag any header divider to resize)")
+            .eli5_inline(
+                "Reset Column Widths",
+                "Restores all dragged column widths back to their factory defaults (drag any header divider to resize).",
+                "Handy if you squeezed a column too narrow while resizing.",
+                "Layout reset only.",
+            )
             .clicked()
         {
             st.reset_widths(cols);

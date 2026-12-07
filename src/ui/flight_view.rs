@@ -1,5 +1,6 @@
 use crate::model::{AppConfig, FlightFrame, SystemInventory, TemperatureUnit};
 use crate::pro::flight_recorder::FlightRecorder;
+use crate::ui::help_kb::Eli5Ext;
 use egui::{Color32, CornerRadius, RichText, Stroke, Ui};
 use egui_plot::{Legend, Line, Plot, PlotPoints, VLine};
 use std::sync::{Arc, RwLock};
@@ -42,13 +43,26 @@ pub fn render_flight_recorder(
         ui.separator();
 
         let mut rec_en = config.read().unwrap().flight_recorder_enabled;
-        if ui.checkbox(&mut rec_en, "⏺ Record Live Ring (up to 3600s)").changed() {
+        if ui
+            .checkbox(&mut rec_en, "⏺ Record Live Ring (up to 3600s)")
+            .eli5("flight_recorder")
+            .changed()
+        {
             let mut c = config.write().unwrap();
             c.flight_recorder_enabled = rec_en;
             let _ = c.save();
         }
 
-        if ui.button("🗑 Clear Buffer").clicked() {
+        if ui
+            .button("🗑 Clear Buffer")
+            .eli5_inline(
+                "Clear Flight Recorder Memory",
+                "Erases all recorded timeline frames in memory and starts recording fresh from right now.",
+                "Useful before starting a clean game or benchmark session.",
+                "Clears in-RAM ring buffer only — does not delete saved .hwtrace files on disk.",
+            )
+            .clicked()
+        {
             recorder.write().unwrap().clear();
             state.loaded_trace_frames = None;
             state.scrub_idx = 0;
@@ -56,15 +70,16 @@ pub fn render_flight_recorder(
         }
 
         ui.separator();
-        ui.add(egui::TextEdit::singleline(&mut state.file_path_input).desired_width(160.0));
-        if ui.button("💾 Save .hwtrace").clicked() {
+        ui.add(egui::TextEdit::singleline(&mut state.file_path_input).desired_width(160.0))
+            .eli5("flight_recorder");
+        if ui.button("💾 Save .hwtrace").eli5("flight_recorder").clicked() {
             let rec = recorder.read().unwrap();
             match rec.save_trace(state.file_path_input.trim(), inv) {
                 Ok(n) => state.status_msg = Some(format!("✅ Saved {n} frames -> {}", state.file_path_input)),
                 Err(e) => state.status_msg = Some(format!("❌ {e}")),
             }
         }
-        if ui.button("📂 Load .hwtrace").clicked() {
+        if ui.button("📂 Load .hwtrace").eli5("flight_recorder").clicked() {
             match FlightRecorder::load_trace(state.file_path_input.trim()) {
                 Ok(tf) => {
                     let count = tf.frames.len();

@@ -6,6 +6,7 @@ use crate::pro::tmog_sys::{
     collect_installed_apps, collect_net_connections, collect_services, collect_startup_items,
     collect_user_sessions, control_windows_service, scan_disk_folders, toggle_hkcu_startup,
 };
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use egui::{Color32, RichText, Ui, Vec2};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -140,7 +141,8 @@ pub fn render_startup_apps(ui: &mut Ui, state: &mut TmogViewsState) {
         state.startups = collect_startup_items();
     }
     ui.horizontal(|ui| {
-        if ui.button("🔄 Refresh Startup Apps").clicked() {
+        eli5_badge(ui, "startup_services");
+        if ui.button("🔄 Refresh Startup Apps").eli5("startup_services").clicked() {
             state.startups = collect_startup_items();
         }
         ui.label(RichText::new(format!("{} startup entries found", state.startups.len())).small().weak());
@@ -171,7 +173,7 @@ pub fn render_startup_apps(ui: &mut Ui, state: &mut TmogViewsState) {
                     ui.label(RichText::new(&s.location).small().weak());
                     if s.can_toggle {
                         let lbl = if s.enabled { "Disable" } else { "Enable" };
-                        if ui.small_button(lbl).clicked() {
+                        if ui.small_button(lbl).eli5("startup_services").clicked() {
                             action = Some((s.name.clone(), s.command.clone(), !s.enabled));
                         }
                     } else {

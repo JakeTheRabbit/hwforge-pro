@@ -4,6 +4,7 @@ use crate::pro::drift::{
     capture_live_snapshot, compute_drift_diff, format_drift_markdown, load_drift_snapshots,
     save_drift_snapshots, DiffKind, SystemDriftSnapshot,
 };
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use crate::ui::table_kit::{
     render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
@@ -76,6 +77,7 @@ pub fn render_drift(
                     .strong()
                     .color(p.on_surface_variant),
             );
+            eli5_badge(ui, "drift_snapshots");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 m3_chip(
                     ui,
@@ -92,12 +94,13 @@ pub fn render_drift(
                 egui::TextEdit::singleline(&mut st.label_input)
                     .hint_text("Snapshot label (e.g. Before Driver Update)...")
                     .desired_width(230.0),
-            );
+            )
+            .eli5("drift_snapshots");
             let cap_btn = egui::Button::new(
                 RichText::new("Capture & Save Snapshot").strong().color(p.on_primary),
             )
             .fill(p.primary);
-            if ui.add(cap_btn).clicked() {
+            if ui.add(cap_btn).eli5("drift_snapshots").clicked() {
                 let lbl = if st.label_input.trim().is_empty() {
                     format!("Snapshot #{}", st.snapshots.len() + 1)
                 } else {
@@ -114,7 +117,16 @@ pub fn render_drift(
                 st.toast = Some((format!("Saved snapshot '{lbl}' to snapshots.json"), Instant::now()));
             }
 
-            if ui.button("Refresh Live State").clicked() {
+            if ui
+                .button("Refresh Live State")
+                .eli5_inline(
+                    "Rescan Current PC State",
+                    "Re-enumerates all currently installed apps, startup entries, services, and hardware details to compare against your chosen baseline.",
+                    "Click this right after installing a driver, app, or Windows Update to immediately see what changed.",
+                    "Read-only scan — does not save a new snapshot until you click 'Capture & Save Snapshot'.",
+                )
+                .clicked()
+            {
                 st.live_snapshot = Some(capture_live_snapshot("Current Live State".into(), inv, latest_bench));
                 st.toast = Some(("Refreshed live hardware, apps, startup & services state".into(), Instant::now()));
             }

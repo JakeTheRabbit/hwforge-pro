@@ -6,6 +6,8 @@ pub mod drift_view;
 pub mod event_crash_view;
 pub mod flight_view;
 pub mod forensics_view;
+pub mod help_kb;
+pub mod help_view;
 pub mod ipscan_view;
 pub mod m3;
 pub mod net_guard_view;
@@ -32,6 +34,7 @@ use crate::pro::startup::format_spec_sheet;
 use crate::pro::tray::{SystemTrayHandle, TrayCommand};
 use crate::sensors::TelemetryController;
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Vec2};
+use help_kb::{tab_eli5, Eli5Ext};
 use m3::{apply_m3_style, m3_chip, shadcn_nav_item, M3Palette};
 use palette::{render_command_palette, CommandPaletteState, PaletteAction};
 use std::collections::HashSet;
@@ -65,6 +68,7 @@ pub enum ActiveTab {
     Benchmarks,
     CustomAlerts,
     ProHub,
+    HelpGuide,
 }
 
 impl ActiveTab {
@@ -94,6 +98,7 @@ impl ActiveTab {
             ActiveTab::Benchmarks => "🔥",
             ActiveTab::CustomAlerts => "⚠",
             ActiveTab::ProHub => "💎",
+            ActiveTab::HelpGuide => "📖",
         }
     }
 
@@ -123,6 +128,7 @@ impl ActiveTab {
             ActiveTab::Benchmarks => "Benchmarks",
             ActiveTab::CustomAlerts => "Custom & Alerts",
             ActiveTab::ProHub => "Pro Hub",
+            ActiveTab::HelpGuide => "Help & ELI5",
         }
     }
 }
@@ -171,7 +177,12 @@ pub const NAV_CATEGORIES: &[(&str, &[ActiveTab])] = &[
     ),
     (
         "BENCHMARKS & PRO",
-        &[ActiveTab::Benchmarks, ActiveTab::CustomAlerts, ActiveTab::ProHub],
+        &[
+            ActiveTab::Benchmarks,
+            ActiveTab::CustomAlerts,
+            ActiveTab::ProHub,
+            ActiveTab::HelpGuide,
+        ],
     ),
 ];
 
@@ -242,6 +253,8 @@ pub struct HwForgeApp {
     bench_procs_state: bench_procs::BenchProcsUiState,
     custom_alerts_state: custom_alerts::CustomAlertsState,
     pro_hub_state: pro_hub::ProHubState,
+    help_state: help_view::HelpUiState,
+    pending_jump_tab: Option<ActiveTab>,
 
     applied_theme: Option<UiTheme>,
     palette: M3Palette,
@@ -349,6 +362,8 @@ impl HwForgeApp {
             bench_procs_state: bench_procs::BenchProcsUiState::new(logical),
             custom_alerts_state: custom_alerts::CustomAlertsState::default(),
             pro_hub_state: pro_hub::ProHubState::new(&default_bind, &comp),
+            help_state: help_view::HelpUiState::default(),
+            pending_jump_tab: None,
             applied_theme: None,
             palette: M3Palette::for_theme(init_theme),
             toast_msg: None,
@@ -597,6 +612,11 @@ impl HwForgeApp {
                 &mut self.server,
                 &mut self.pro_hub_state,
             ),
+            ActiveTab::HelpGuide => {
+                if let Some(target) = help_view::render_help_guide(ui, p, &mut self.help_state) {
+                    self.pending_jump_tab = Some(target);
+                }
+            }
         }
     }
 
@@ -746,17 +766,22 @@ impl eframe::App for HwForgeApp {
             return;
         }
 
-        // Keyboard shortcuts: Ctrl+K (palette), Ctrl+B (sidebar), Ctrl+T (new tab), Ctrl+W (close tab), Ctrl+Tab (next tab)
-        let (open_palette_key, toggle_sb, new_tab_key, close_tab_key, next_tab_key) = ctx.input(|i| {
-            let ctrl = i.modifiers.ctrl || i.modifiers.command;
-            (
-                ctrl && i.key_pressed(egui::Key::K),
-                ctrl && i.key_pressed(egui::Key::B),
-                ctrl && i.key_pressed(egui::Key::T),
-                ctrl && i.key_pressed(egui::Key::W),
-                ctrl && i.key_pressed(egui::Key::Tab),
-            )
-        });
+        // Keyboard shortcuts: F1 (Help), Ctrl+K (palette), Ctrl+B (sidebar), Ctrl+T (new tab), Ctrl+W (close tab), Ctrl+Tab (next tab)
+        let (open_help_key, open_palette_key, toggle_sb, new_tab_key, close_tab_key, next_tab_key) =
+            ctx.input(|i| {
+                let ctrl = i.modifiers.ctrl || i.modifiers.command;
+                (
+                    i.key_pressed(egui::Key::F1),
+                    ctrl && i.key_pressed(egui::Key::K),
+                    ctrl && i.key_pressed(egui::Key::B),
+                    ctrl && i.key_pressed(egui::Key::T),
+                    ctrl && i.key_pressed(egui::Key::W),
+                    ctrl && i.key_pressed(egui::Key::Tab),
+                )
+            });
+        if open_help_key {
+            self.navigate_current_tab(ActiveTab::HelpGuide);
+        }
         if open_palette_key {
             if self.palette_state.open {
                 self.palette_state.open = false;
@@ -813,11 +838,7 @@ impl eframe::App for HwForgeApp {
                     let sb_icon = if sidebar_collapsed { "»" } else { "«" };
                     if ui
                         .add_sized([28.0, 26.0], egui::Button::new(RichText::new(sb_icon).size(13.0).strong()))
-                        .on_hover_text(if sidebar_collapsed {
-                            "Expand Sidebar (Ctrl+B)"
-                        } else {
-                            "Minimize Sidebar to Icons (Ctrl+B)"
-                        })
+                        .eli5("top_sidebar")
                         .clicked()
                     {
                         let mut c = self.config.write().unwrap();
@@ -826,7 +847,7 @@ impl eframe::App for HwForgeApp {
                     }
 
                     ui.label(RichText::new("⚡ HWForge Pro").size(15.5).strong().color(p.on_surface));
-                    m3_chip(ui, "v2.0 • shadcn/ui", p.surface_container_high, p.on_surface_variant);
+                    m3_chip(ui, "v2.1 • shadcn/ui", p.surface_container_high, p.on_surface_variant);
 
                     ui.add_space(6.0);
                     let search_btn = egui::Button::new(
@@ -835,11 +856,7 @@ impl eframe::App for HwForgeApp {
                             .color(p.on_surface_variant),
                     )
                     .fill(p.surface_container_low);
-                    if ui
-                        .add(search_btn)
-                        .on_hover_text("Open Command Palette & Global Instant Search (Ctrl+K)")
-                        .clicked()
-                    {
+                    if ui.add(search_btn).eli5("top_palette").clicked() {
                         self.palette_state.open_palette();
                     }
 
@@ -853,19 +870,28 @@ impl eframe::App for HwForgeApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .button(RichText::new("Quit").color(p.error))
-                            .on_hover_text("Fully exit HWForge Pro (window 'X' minimizes to System Tray)")
+                            .eli5("top_quit")
                             .clicked()
                         {
                             self.force_quit = true;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
 
-                        let mut ctt = close_to_tray;
                         if ui
-                            .toggle_value(&mut ctt, "Tray")
-                            .on_hover_text("When ON, closing window minimizes HWForge Pro to System Tray")
+                            .button(RichText::new("? Help").strong().color(p.tertiary))
+                            .eli5_inline(
+                                "Comprehensive ELI5 Help Center (F1)",
+                                "Opens HWForge Pro's built-in plain-English encyclopedia explaining every setting, metric, healthy threshold, and keyboard shortcut.",
+                                "No jargon — learn what every control measures, why it matters, and whether it is safe to change.",
+                                "100% offline with 1-click jump links to every screen. Press F1 anytime.",
+                            )
                             .clicked()
                         {
+                            self.navigate_current_tab(ActiveTab::HelpGuide);
+                        }
+
+                        let mut ctt = close_to_tray;
+                        if ui.toggle_value(&mut ctt, "Tray").eli5("top_tray").clicked() {
                             let mut c = self.config.write().unwrap();
                             c.close_to_tray = ctt;
                             let _ = c.save();
@@ -874,7 +900,7 @@ impl eframe::App for HwForgeApp {
                         let mut chosen = cur_theme;
                         egui::ComboBox::from_id_salt("phosphor_theme_cb")
                             .selected_text(chosen.label())
-                            .width(136.0)
+                            .width(132.0)
                             .show_ui(ui, |ui| {
                                 for t in [
                                     UiTheme::CyberObsidian,
@@ -886,14 +912,16 @@ impl eframe::App for HwForgeApp {
                                 ] {
                                     ui.selectable_value(&mut chosen, t, t.label());
                                 }
-                            });
+                            })
+                            .response
+                            .eli5("top_theme");
                         if chosen != cur_theme {
                             let mut c = self.config.write().unwrap();
                             c.theme = chosen;
                             let _ = c.save();
                         }
 
-                        if ui.button(temp_unit.symbol()).on_hover_text("Toggle °C / °F").clicked() {
+                        if ui.button(temp_unit.symbol()).eli5("top_temp_unit").clicked() {
                             let mut c = self.config.write().unwrap();
                             c.temp_unit = match c.temp_unit {
                                 TemperatureUnit::Celsius => TemperatureUnit::Fahrenheit,
@@ -902,11 +930,7 @@ impl eframe::App for HwForgeApp {
                             let _ = c.save();
                         }
 
-                        if ui
-                            .button("Dossier")
-                            .on_hover_text("Export full HTML Diagnostic Dossier to Desktop & open in browser")
-                            .clicked()
-                        {
+                        if ui.button("Dossier").eli5("top_dossier").clicked() {
                             let ev_snap = self.event_crash_state.engine.state.read().unwrap().clone();
                             let wifi_snap = self.wifi_state.engine.state.read().unwrap().clone();
                             let latest_bench = self.bench_procs_state.bench.saved_runs.first();
@@ -938,7 +962,7 @@ impl eframe::App for HwForgeApp {
                             }
                         }
 
-                        if ui.button("Specs").on_hover_text("Copy Markdown PC Spec Sheet").clicked() {
+                        if ui.button("Specs").eli5("top_specs").clicked() {
                             let sheet = format_spec_sheet(&self.inventory, &snap, temp_unit);
                             ctx.copy_text(sheet);
                             self.toast_msg = Some((
@@ -948,18 +972,22 @@ impl eframe::App for HwForgeApp {
                         }
 
                         let mut osd_on = self.config.read().unwrap().osd_visible;
-                        if ui.toggle_value(&mut osd_on, "OSD").clicked() {
+                        if ui.toggle_value(&mut osd_on, "OSD").eli5("top_osd").clicked() {
                             let mut c = self.config.write().unwrap();
                             c.osd_visible = osd_on;
                             let _ = c.save();
                         }
 
-                        if ui.button("Reset").on_hover_text("Reset Min / Max / Avg").clicked() {
+                        if ui.button("Reset").eli5("top_reset").clicked() {
                             self.controller.reset_requested.store(true, Ordering::Release);
                         }
 
                         let paused = self.controller.paused.load(Ordering::Relaxed);
-                        if ui.button(if paused { "Resume" } else { "Pause" }).clicked() {
+                        if ui
+                            .button(if paused { "Resume" } else { "Pause" })
+                            .eli5("top_pause")
+                            .clicked()
+                        {
                             self.controller.paused.store(!paused, Ordering::Relaxed);
                         }
                     });
@@ -979,25 +1007,29 @@ impl eframe::App for HwForgeApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(&self.inventory.computer_name).size(11.0).strong().color(p.on_surface));
                     ui.label(RichText::new("•").color(p.outline_variant));
-                    ui.label(RichText::new(format!("Poll {:.1} ms", snap.poll_duration_ms)).size(11.0).monospace().color(p.on_surface_variant));
+                    ui.label(RichText::new(format!("Poll {:.1} ms", snap.poll_duration_ms)).size(11.0).monospace().color(p.on_surface_variant))
+                        .eli5("sensor_poll_rate");
                     ui.label(RichText::new("•").color(p.outline_variant));
-                    ui.label(RichText::new(format!("Flight {fr_frames}f")).size(11.0).monospace().color(p.on_surface_variant));
+                    ui.label(RichText::new(format!("Flight {fr_frames}f")).size(11.0).monospace().color(p.on_surface_variant))
+                        .eli5("flight_recorder");
                     ui.label(RichText::new("•").color(p.outline_variant));
                     ui.label(
                         RichText::new(if snap.shared_mem.active { "SHM v2 Active" } else { "SHM Off" })
                             .size(11.0)
                             .color(if snap.shared_mem.active { p.success } else { p.on_surface_variant }),
-                    );
+                    )
+                    .eli5("pro_shm");
                     ui.label(RichText::new("•").color(p.outline_variant));
                     ui.label(
                         RichText::new(if snap.rtss.active { format!("RTSS ({})", snap.rtss.items_pushed) } else { "RTSS Idle".into() })
                             .size(11.0)
                             .color(if snap.rtss.active { p.success } else { p.on_surface_variant }),
-                    );
+                    )
+                    .eli5("pro_rtss");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
                             RichText::new(format!(
-                                "{} tab(s)  •  Ctrl+K search  •  Ctrl+T tab  •  Ctrl+B sidebar",
+                                "{} tab(s)  •  F1 help  •  Ctrl+K search  •  Ctrl+B sidebar",
                                 self.tabs.len()
                             ))
                             .size(10.5)
@@ -1086,7 +1118,8 @@ impl eframe::App for HwForgeApp {
                                         _ => None,
                                     };
                                     let mid_click = ui.input(|i| i.pointer.button_clicked(egui::PointerButton::Middle));
-                                    if shadcn_nav_item(
+                                    let (what, why, impact) = tab_eli5(tab);
+                                    let nav_resp = shadcn_nav_item(
                                         ui,
                                         p,
                                         current_view == tab,
@@ -1094,7 +1127,14 @@ impl eframe::App for HwForgeApp {
                                         tab.icon(),
                                         tab.title(),
                                         badge_str.as_deref(),
-                                    ) {
+                                    )
+                                    .eli5_inline(
+                                        &format!("{} {}", tab.icon(), tab.title()),
+                                        what,
+                                        why,
+                                        impact,
+                                    );
+                                    if nav_resp.clicked() {
                                         if mid_click {
                                             new_tab_target = Some(tab);
                                         } else {
@@ -1270,7 +1310,7 @@ impl eframe::App for HwForgeApp {
                                                     RichText::new("+").size(13.5).strong().color(p.on_surface),
                                                 ),
                                             )
-                                            .on_hover_text("Open New Tab (Ctrl+T)");
+                                            .eli5("workspace_tabs");
                                         if plus_resp.clicked() {
                                             new_tab_view = Some(ActiveTab::Summary);
                                         }
@@ -1283,11 +1323,11 @@ impl eframe::App for HwForgeApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 3.0;
                         for (layout, lbl, tip) in [
-                            (SplitLayout::Grid2x2, "2x2", "Split screen into 4 panes (2x2 Grid)"),
-                            (SplitLayout::ThreeCols, "3", "Split screen into 3 columns"),
-                            (SplitLayout::TwoRows, "2 Row", "Split screen top & bottom"),
-                            (SplitLayout::TwoCols, "2 Col", "Split screen side-by-side"),
-                            (SplitLayout::Single, "1", "Single full-screen pane"),
+                            (SplitLayout::Grid2x2, "2x2", "Split screen into 4 panes (2x2 Grid) to watch 4 tools simultaneously."),
+                            (SplitLayout::ThreeCols, "3", "Split screen into 3 side-by-side vertical columns."),
+                            (SplitLayout::TwoRows, "2 Row", "Split screen into a top pane and a bottom pane."),
+                            (SplitLayout::TwoCols, "2 Col", "Split screen into left and right side-by-side panes."),
+                            (SplitLayout::Single, "1", "Return to a single full-width pane."),
                         ] {
                             let active = self.split_layout == layout;
                             let btn = egui::Button::new(
@@ -1297,7 +1337,16 @@ impl eframe::App for HwForgeApp {
                                     .color(if active { p.on_primary } else { p.on_surface_variant }),
                             )
                             .fill(if active { p.primary } else { p.surface_container_high });
-                            if ui.add(btn).on_hover_text(tip).clicked() {
+                            if ui
+                                .add(btn)
+                                .eli5_inline(
+                                    &format!("Split Screen Layout: {lbl}"),
+                                    tip,
+                                    "Compare two or more tools at the same time — like running Benchmarks on the left while watching live temperatures on the right!",
+                                    "Click any pane to focus it; use each pane's dropdown to pick which view appears there.",
+                                )
+                                .clicked()
+                            {
                                 req_split = Some(layout);
                             }
                         }
@@ -1376,6 +1425,10 @@ impl eframe::App for HwForgeApp {
                     });
                 }
             });
+
+        if let Some(target) = self.pending_jump_tab.take() {
+            self.navigate_current_tab(target);
+        }
 
         // Unlimited Always-On-Top Floating OSD HUD
         osd::render_osd_viewport(ctx, &snap, &self.config);

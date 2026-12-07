@@ -1,6 +1,7 @@
 use crate::pro::bluetooth::{
     export_bt_csv, export_bt_json, BluetoothScannerEngine, BtDevice, BtProtocol, GattInspectionResult,
 };
+use crate::ui::help_kb::{eli5_badge, Eli5Ext};
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use crate::ui::table_kit::{
     render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
@@ -96,6 +97,7 @@ pub fn render_bluetooth_scanner(ui: &mut egui::Ui, p: M3Palette, st: &mut Blueto
                     .strong()
                     .color(p.primary),
             );
+            eli5_badge(ui, "bt_classic_vs_ble");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let ble_cnt = snap.devices.iter().filter(|d| d.protocol != BtProtocol::Classic).count();
                 let cls_cnt = snap.devices.iter().filter(|d| d.protocol != BtProtocol::Ble).count();
@@ -127,18 +129,27 @@ pub fn render_bluetooth_scanner(ui: &mut egui::Ui, p: M3Palette, st: &mut Blueto
             if snap.ble_watching {
                 let stop_btn = egui::Button::new(RichText::new("Stop BLE Scan").color(Color32::from_rgb(20, 20, 24)).strong())
                     .fill(p.error);
-                if ui.add(stop_btn).clicked() {
+                if ui.add(stop_btn).eli5("bt_classic_vs_ble").clicked() {
                     st.engine.stop_ble_watcher();
                 }
             } else {
                 let start_btn = egui::Button::new(RichText::new("Start Live BLE Scan").color(p.on_primary).strong())
                     .fill(p.primary);
-                if ui.add(start_btn).clicked() {
+                if ui.add(start_btn).eli5("bt_classic_vs_ble").clicked() {
                     st.engine.start_ble_watcher();
                 }
             }
 
-            if ui.button("Refresh Classic").on_hover_text("Re-enumerate paired & nearby BR/EDR Classic devices").clicked() {
+            if ui
+                .button("Refresh Classic")
+                .eli5_inline(
+                    "Scan Classic Bluetooth (BR/EDR)",
+                    "Queries the Windows Bluetooth radio stack for paired and nearby Classic Bluetooth devices (headphones, mice, gamepads, speakers).",
+                    "Classic devices don't broadcast BLE advertisement packets, so this ensures you see both wireless stacks together.",
+                    "Takes ~2–4 seconds in the background. Safe read-only query.",
+                )
+                .clicked()
+            {
                 st.engine.refresh_classic_and_radios_async(true);
             }
 
