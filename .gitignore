@@ -4,6 +4,7 @@
 *.csv
 *.jsonl
 *.html
+!site/**/*.html
 *.xml
 *.log
 verify_*.json

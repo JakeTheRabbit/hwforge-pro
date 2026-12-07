@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caliper: free PC diagnostics, live sensors, Wi-Fi/BLE RF &amp; lag forensics for Windows</title>
+<meta name="description" content="One tiny 9.5 MB native Rust app replacing HWiNFO64 Pro, Process Lasso, GlassWire, inSSIDer, WinDirStat and WhoCrashed. Unlimited sensors, lag forensics, 1-click firewall, BSOD decoding, 9-domain benchmarks and plain-English ELI5 tooltips on every setting. Free and MIT open source.">
+<meta property="og:title" content="Caliper">
+<meta property="og:description" content="Precision PC diagnostics, 100+ live sensors, lag forensics, Wi-Fi 6E/7 & BLE analyzer, 1-click firewall and ELI5 help — free, open source, 9.5 MB Rust.">
+<meta property="og:image" content="media/01_summary_v21_dark.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<meta name="theme-color" content="#12151c">
+<script>try { if (localStorage.getItem("caliper_theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Dark is the default. Light applies when the visitor picks it (data-theme="light"). */
+:root {
+  color-scheme: dark;
+  --bg: #12151c; --ink: #edf2f7; --muted: #9aa4b4; --line: #252b38; --soft: #1b202b; --surface: #161a23;
+  --bar: rgba(18, 21, 28, .88); --keyline: #333c4e; --glass: rgba(22, 26, 35, .92);
+  --tint: #142234; --tint2: #19314d; --tint-ink: #7dd3fc;
+  --yes-bg: #133425; --yes-ink: #5fdc8c; --no-bg: #222631; --no-ink: #6a7284; --part-bg: #362a12; --part-ink: #f3bd5b;
+  --c1: #22d3ee; --c2: #3b82f6; --c3: #6366f1; --c2-hover: #2563eb;
+  --grad: linear-gradient(100deg, var(--c1) 0%, var(--c2) 52%, #818cf8 100%);
+  --card: linear-gradient(135deg, #38bdf8 0%, #3b82f6 50%, #4f46e5 100%);
+  --card2: linear-gradient(135deg, #2dd4bf 0%, #0ea5e9 52%, #4338ca 100%);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff; --ink: #161922; --muted: #586174; --line: #e6ebf2; --soft: #f4f7fb; --surface: #ffffff;
+  --bar: rgba(255, 255, 255, .92); --keyline: #d0d8e5; --glass: rgba(255, 255, 255, .92);
+  --tint: #eff7ff; --tint2: #dbeeff; --tint-ink: #1d4ed8;
+  --yes-bg: #def7e6; --yes-ink: #11843c; --no-bg: #eff2f6; --no-ink: #9ca5b4; --part-bg: #fff1d6; --part-ink: #a8650a;
+  --c2-hover: #1d4ed8;
+  --grad: linear-gradient(100deg, #0891b2 0%, #2563eb 52%, #4f46e5 100%);
+  --card: linear-gradient(135deg, #bae6fd 0%, #60a5fa 48%, #6366f1 100%);
+  --card2: linear-gradient(135deg, #99f6e4 0%, #38bdf8 50%, #4f46e5 100%);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 Figtree, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+h1, h2, h3 { font-weight: 500; margin: 0; letter-spacing: -.025em; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+:focus-visible { outline: 3px solid var(--c2); outline-offset: 3px; border-radius: 6px; }
+kbd { font: 600 .82em Figtree, sans-serif; background: var(--surface); border: 1px solid var(--keyline); border-bottom-width: 2px; border-radius: 6px; padding: 1px 7px; }
+code { font: 14.5px ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--soft); border-radius: 6px; padding: 2px 6px; }
+
+/* Header */
+header.bar { position: sticky; top: 0; z-index: 20; background: var(--bar); backdrop-filter: blur(12px); }
+header.bar .wrap { display: flex; align-items: center; height: 64px; border-bottom: 1px solid var(--line); }
+.logo { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 600; text-decoration: none; letter-spacing: -.025em; }
+.logo img { width: 30px; height: 30px; border-radius: 7px; }
+.links { margin-left: auto; display: flex; gap: 6px; }
+.links a { text-decoration: none; font-size: 15.5px; padding: 8px 14px; border-radius: 999px; color: var(--muted); transition: background .15s, color .15s; }
+.links a:hover { background: var(--soft); color: var(--ink); }
+.menu { display: none; margin-left: auto; background: none; border: 0; padding: 8px; cursor: pointer; color: var(--ink); }
+.theme { margin-left: 6px; background: none; border: 0; padding: 8px; border-radius: 999px; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
+.theme:hover { background: var(--soft); color: var(--ink); }
+.theme .sun { display: none; }
+:root[data-theme="light"] .theme .sun { display: block; }
+:root[data-theme="light"] .theme .moon { display: none; }
+
+/* Hero */
+.hero { text-align: center; padding: 84px 0 60px; }
+.hero h1 { font-size: clamp(50px, 8.2vw, 108px); line-height: 1.02; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; max-width: 11.5ch; margin: 0 auto 26px; padding-bottom: .06em; }
+.hero p { font-size: 19px; max-width: 64ch; margin: 0 auto 34px; color: var(--ink); opacity: .92; }
+.pills { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 26px; border-radius: 999px; background: var(--c2); color: #fff; font-size: 16px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background .15s, transform .15s; }
+.pill:hover { background: var(--c2-hover); }
+.pill.ghost { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--keyline); }
+.pill.ghost:hover { background: var(--soft); }
+.hero small { display: block; margin-top: 18px; color: var(--muted); font-size: 14.5px; }
+
+.stage { border-radius: 36px; background: var(--card); padding: clamp(18px, 4.5vw, 56px); }
+.stage .win { border-radius: 16px; overflow: hidden; background: #09090b; box-shadow: 0 30px 80px -28px rgba(15, 23, 60, .75), 0 0 0 1px rgba(255, 255, 255, .28); }
+.stage .win img { display: block; width: 100%; height: auto; cursor: zoom-in; }
+.hero-tabs { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.hero-tabs button { all: unset; cursor: pointer; padding: 7px 15px; border-radius: 999px; font-size: 14px; font-weight: 500; background: rgba(12, 16, 28, .48); color: rgba(255, 255, 255, .92); backdrop-filter: blur(8px); transition: background .15s, color .15s; }
+.hero-tabs button:hover { background: rgba(12, 16, 28, .72); }
+.hero-tabs button.on { background: #ffffff; color: #0f172a; font-weight: 600; }
+
+/* Section intro */
+.intro { text-align: center; padding: 116px 0 38px; }
+.intro h2 { font-size: clamp(38px, 5.4vw, 70px); line-height: 1.06; max-width: 17ch; margin: 0 auto 18px; }
+.intro p { max-width: 60ch; margin: 0 auto; color: var(--muted); font-size: 18px; }
+
+/* Feature rows: text left, screenshot right */
+.feat { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 68px; align-items: center; padding: 60px 0; }
+.feat .ico { width: 28px; height: 28px; color: var(--c1); }
+:root[data-theme="light"] .feat .ico { color: var(--c2); }
+.feat .tag { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.chip { display: inline-block; font-size: 13px; font-weight: 600; color: #fff; background: var(--c2); border-radius: 8px; padding: 3px 10px; }
+.feat h3 { font-size: clamp(32px, 3.6vw, 48px); line-height: 1.08; margin-bottom: 18px; }
+.feat p { margin: 0 0 12px; }
+.feat ul { margin: 8px 0 0; padding-left: 20px; }
+.feat li { margin: 5px 0; }
+.clip { position: relative; border-radius: 30px; background: var(--card); padding: clamp(14px, 2.8vw, 32px); }
+.feat:nth-of-type(odd) .clip { background: var(--card2); }
+.clip .win { border-radius: 14px; overflow: hidden; background: #09090b; box-shadow: 0 24px 60px -26px rgba(15, 23, 60, .75), 0 0 0 1px rgba(255, 255, 255, .22); }
+.clip img { display: block; width: 100%; height: auto; cursor: zoom-in; transition: transform .25s ease; }
+.clip img:hover { transform: scale(1.012); }
+.zoom-pill { position: absolute; right: clamp(22px, 3.6vw, 44px); bottom: clamp(22px, 3.6vw, 44px); background: var(--glass); color: var(--ink); border: 1px solid rgba(255,255,255,.15); border-radius: 999px; padding: 6px 14px; font: 500 13px Figtree, sans-serif; cursor: pointer; }
+.zoom-pill:hover { background: var(--surface); }
+
+/* Interactive Guided Tour */
+.tour { display: grid; grid-template-columns: minmax(0, 2.35fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.tour-screen { display: flex; flex-direction: column; gap: 12px; }
+.tour-screen .win { border-radius: 14px; overflow: hidden; background: #09090b; box-shadow: 0 24px 60px -26px rgba(15, 23, 60, .75); }
+.tour-screen img { width: 100%; display: block; cursor: zoom-in; }
+.tour-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--glass); padding: 10px 16px; border-radius: 12px; flex-wrap: wrap; }
+.tour-bar .cap { font-size: 14.5px; color: var(--ink); }
+.tour-bar .cap b { color: var(--tint-ink); }
+.tour-ctrl { display: flex; gap: 6px; }
+.tour-ctrl button { all: unset; cursor: pointer; padding: 5px 12px; border-radius: 8px; background: var(--soft); color: var(--ink); font-size: 13.5px; font-weight: 500; border: 1px solid var(--line); }
+.tour-ctrl button:hover { background: var(--tint2); color: var(--tint-ink); }
+.chapters { list-style: none; margin: 0; padding: 6px; background: var(--glass); border-radius: 14px; max-height: 540px; overflow-y: auto; }
+.chapters button { all: unset; cursor: pointer; display: flex; width: 100%; box-sizing: border-box; gap: 12px; padding: 7px 12px; border-radius: 9px; font-size: 14.5px; align-items: center; }
+.chapters button:hover { background: var(--soft); }
+.chapters button.on { background: var(--tint2); color: var(--tint-ink); font-weight: 600; }
+.chapters .num { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 2.1em; font-size: 13px; }
+.chapters button.on .num { color: inherit; }
+
+/* Tips grid */
+.tips { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 40px 52px; padding: 28px 0 20px; }
+.tips h3 { font-size: 23px; margin-bottom: 10px; }
+.tips p { margin: 0; color: var(--muted); }
+
+/* Comparison */
+.cmpbox { margin-top: 10px; }
+.diff-only { display: inline-flex; gap: 10px; align-items: center; margin: 0 0 18px; cursor: pointer; font-weight: 500; }
+.diff-only input { width: 18px; height: 18px; accent-color: var(--c2); }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 24px; border: 1px solid var(--line); background: var(--surface); }
+table.cmp { width: 100%; min-width: 960px; border-collapse: separate; border-spacing: 0; font-size: 15px; }
+table.cmp th, table.cmp td { padding: 11px 10px; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; }
+table.cmp thead th { position: sticky; top: 0; background: var(--surface); z-index: 2; padding: 20px 8px 14px; font-weight: 500; }
+table.cmp thead .app-badge { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; margin: 0 auto 8px; font-weight: 600; font-size: 15px; color: #fff; }
+table.cmp thead img.app-ico { width: 40px; height: 40px; border-radius: 10px; display: block; margin: 0 auto 8px; }
+table.cmp thead .name { font-size: 15px; font-weight: 600; display: block; }
+table.cmp thead .price { font-size: 12.5px; color: var(--muted); display: block; }
+table.cmp thead .score { display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--soft); }
+table.cmp .f { text-align: left; position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 255px; padding-left: 20px; }
+table.cmp .f .only { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 600; color: #fff; background: var(--c2); border-radius: 999px; padding: 2px 8px; vertical-align: 2px; }
+table.cmp .group td { text-align: left; background: var(--soft); font-weight: 600; font-size: 14.5px; padding: 10px 20px; position: sticky; left: 0; }
+table.cmp .me { background: var(--tint); }
+table.cmp thead th.me { background: var(--tint2); }
+table.cmp thead th.me .score { background: var(--c2); color: #fff; }
+.c { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-weight: 700; font-size: 14px; }
+.c.yes { background: var(--yes-bg); color: var(--yes-ink); }
+.c.no { background: var(--no-bg); color: var(--no-ink); }
+.c.part { background: var(--part-bg); color: var(--part-ink); }
+table.cmp .note { display: block; font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.25; }
+table.cmp tr.same { display: none; }
+.legend { font-size: 14px; color: var(--muted); display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.legend .c { width: 22px; height: 22px; font-size: 12px; margin-right: -8px; }
+
+/* FAQ */
+.faq { max-width: 860px; margin: 0 auto; padding-bottom: 40px; }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 20px; align-items: center; padding: 26px 4px; font-size: 21px; font-weight: 500; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: ""; flex: none; width: 12px; height: 12px; border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg) translate(-3px, -3px); transition: transform .2s; }
+.faq details[open] summary::after { transform: rotate(-135deg) translate(-3px, -3px); }
+.faq .a { padding: 0 4px 26px; }
+.faq .a p { margin: 0 0 12px; }
+
+/* Floating download pills */
+.float { position: fixed; left: 50%; bottom: 22px; z-index: 30; display: flex; gap: 10px; transform: translate(-50%, 140%); transition: transform .3s ease; }
+.float.show { transform: translate(-50%, 0); }
+.float .pill { box-shadow: 0 10px 30px -8px rgba(37, 99, 235, .5); }
+.float .pill.ghost { box-shadow: inset 0 0 0 1px var(--keyline), 0 10px 30px -8px rgba(15, 23, 42, .35); }
+
+/* Lightbox */
+.lightbox { position: fixed; inset: 0; z-index: 60; background: rgba(7, 10, 18, .9); backdrop-filter: blur(8px); display: none; place-items: center; padding: 24px; cursor: zoom-out; }
+.lightbox.open { display: grid; }
+.lightbox img { max-width: min(1400px, 94vw); max-height: 88vh; border-radius: 12px; box-shadow: 0 30px 90px rgba(0, 0, 0, .85); border: 1px solid rgba(255, 255, 255, .2); }
+.lightbox .lb-cap { color: #e2e8f0; margin-top: 12px; font-size: 15px; text-align: center; }
+
+/* Footer */
+footer { border-top: 1px solid var(--line); margin-top: 80px; padding: 56px 0 48px; }
+footer .cols { display: grid; grid-template-columns: 1.2fr repeat(3, 1fr); gap: 32px; }
+footer h4 { margin: 0 0 14px; font-size: 15px; font-weight: 500; color: var(--muted); }
+footer ul { list-style: none; margin: 0; padding: 0; }
+footer li { margin: 0 0 10px; }
+footer li a { text-decoration: none; }
+footer li a:hover { text-decoration: underline; }
+footer .fine { margin-top: 40px; color: var(--muted); font-size: 14px; }
+
+@media (max-width: 900px) {
+  .links { display: none; position: absolute; top: 64px; left: 0; right: 0; flex-direction: column; background: var(--bg); padding: 10px 16px 18px; border-bottom: 1px solid var(--line); }
+  .links.open { display: flex; }
+  .menu { display: block; }
+  .feat { grid-template-columns: 1fr; gap: 28px; padding: 44px 0; }
+  .tour { grid-template-columns: 1fr; }
+  footer .cols { grid-template-columns: 1fr 1fr; }
+  .intro { padding-top: 84px; }
+}
+@media (max-width: 560px) {
+  .wrap { padding: 0 16px; }
+  .hero { padding-top: 52px; }
+  .stage, .clip { border-radius: 22px; }
+  .float .pill { padding: 0 18px; font-size: 15px; }
+  .float .pill.ghost { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .float { transition: none; } }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="logo" href="#"><img src="icon.svg" alt="">Caliper</a>
+    <button class="menu" aria-label="Menu" aria-expanded="false" id="menu"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <nav class="links" id="links"><a href="#features">Features</a><a href="#tour">Tour</a><a href="#compare">Compare</a><a href="#faq">Install</a><a href="https://github.com/JakeTheRabbit/hwforge-pro">GitHub</a></nav>
+    <button class="theme" id="theme" aria-label="Switch to light mode"><svg class="moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap">
+    <h1>Download Caliper for Windows.</h1>
+    <p>One free, open-source 9.5 MB Rust instrument that measures everything inside your PC. 100+ live hardware sensors, real-time lag forensics, Wi-Fi 6E/7 &amp; BLE analyzers, 1-click firewall, BSOD decoding, P/E-core affinity control, 9-domain benchmarks and plain-English ELI5 tooltips on every single setting.</p>
+    <div class="pills" id="pills">
+      <a class="pill" data-asset="Setup-x64.exe" href="https://github.com/JakeTheRabbit/hwforge-pro/releases/latest">Download Installer (.exe)</a>
+      <a class="pill ghost" data-asset="hwforge-x64.exe" href="https://github.com/JakeTheRabbit/hwforge-pro/releases/latest">Portable (.exe)</a>
+      <a class="pill ghost" href="https://github.com/JakeTheRabbit/hwforge-pro">View source on GitHub</a>
+    </div>
+    <small>MIT licence. Free forever. No 12-hour cap, no account, zero Electron. Windows 10 &amp; 11 x64. <span id="ver">v2.1.0</span></small>
+  </div>
+  <div class="wrap" style="margin-top:52px">
+    <div class="stage">
+      <div class="hero-tabs" id="heroTabs">
+        <button class="on" data-img="media/01_summary_v21_dark.png" data-alt="Caliper System Summary dashboard in dark mode">Summary</button>
+        <button data-img="media/14_forensics_lag.png" data-alt="Caliper Real-Time Bottleneck and Lag Forensics">Lag Forensics</button>
+        <button data-img="media/10_wifi_analyzer.png" data-alt="Caliper Wi-Fi 6E and 7 RF Spectrum Analyzer">Wi-Fi 6E/7 RF</button>
+        <button data-img="media/15_net_guard.png" data-alt="Caliper Net Guard live socket inspector and 1-click Windows Firewall">Net Guard</button>
+        <button data-img="media/17_automator_affinity.png" data-alt="Caliper Power Plans and Hybrid P-Core/E-Core Automator">P/E-Core Automator</button>
+        <button data-img="media/19_help_eli5_guide.png" data-alt="Caliper Comprehensive ELI5 Help Center">ELI5 Help</button>
+      </div>
+      <div class="win"><img id="heroImg" src="media/01_summary_v21_dark.png" alt="Caliper System Summary dashboard in dark mode"></div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="intro">
+      <h2>What Caliper does.</h2>
+      <p>Nine paid and legacy system utilities rebuilt from scratch in native Rust, unified into one clean workspace with browser tabs, split screen and instant <kbd>Ctrl</kbd>+<kbd>K</kbd> search. Click any screenshot to zoom.</p>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/><path d="M11 8v3l2 2"/></svg><span class="chip">Lag Forensics</span></div>
+        <h3>Find out why your PC lagged.</h3>
+        <p>Instead of staring at 100 raw numbers wondering why a game or app stuttered, Caliper watches CPU saturation, GPU load, memory pressure, disk I/O queues, thermal headroom and poll latency every second — and gives you a plain-English verdict.</p>
+        <p>Export a complete <b>Diagnostic Dossier</b> as paste-ready Markdown or a styled offline HTML report on your Desktop in one click.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/14_forensics_lag.png" alt="Real-time Bottleneck and Lag Forensics"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="chip">Unlimited SHM v2</span></div>
+        <h3>100+ live sensors. Zero 12-hour cap.</h3>
+        <p>Direct CPUID, raw SMBIOS DIMMs (with automatic XMP/EXPO mismatch warnings), NVIDIA NVML, NVMe S.M.A.R.T. wear &amp; spare, EDID monitors, multi-series live plotting, baseline <code>&Delta;</code> diffs, custom formula sensors and CSV/JSONL logging.</p>
+        <p>Exports binary-compatible <code>HWiNFO_SENS_SM2</code> Shared Memory and unlimited RTSS in-game OSD pins forever — no paywall, no 12-hour cutoff.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/02_sensors_chart.png" alt="Live Sensors and Multi-Series Chart"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="chip">Flight Recorder</span></div>
+        <h3>Rewind the last hour of your PC.</h3>
+        <p>Ever hear your fans suddenly scream for five seconds, open Task Manager, and the culprit is already gone? Flight Recorder continuously remembers up to 3,600 ticks of CPU, GPU, RAM, Disk, Network <em>and</em> the top processes at every second.</p>
+        <p>Scrub backward frame by frame, or save and load <code>.hwtrace</code> files to inspect lag spikes later.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/04_flight_recorder.png" alt="Flight Recorder Time-Travel Scrubbing"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0M12 20h.01"/></svg><span class="chip">Wi-Fi 6E / 7</span></div>
+        <h3>See every Wi-Fi channel and neighbor.</h3>
+        <p>Native Windows <code>wlanapi.dll</code> RF spectrum analyzer across 2.4, 5 and 6 GHz with 20–320 MHz channel overlap curves, live RSSI timelines, BSS Load airtime utilization, a Smart Channel Advisor (0–100) and a raw 802.11 Information Element hex dissector.</p>
+        <p>Export real IEEE 802.11 beacon frames straight to Wireshark <code>.pcap</code>.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/10_wifi_analyzer.png" alt="Wi-Fi 6E and 7 RF Analyzer"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg><span class="chip">BLE 5.x + GATT</span></div>
+        <h3>Track Bluetooth beacons &amp; read live battery.</h3>
+        <p>Dual-stack scanner combining Classic BR/EDR devices with a live WinRT BLE 5.x advertisement watcher. Automatically decodes Apple AirPods, AirTags, iBeacons, Microsoft Swift Pair, Google Fast Pair and Samsung SmartTags.</p>
+        <p>Estimate proximity in meters on the live radar, or click <b>Inspect GATT</b> to read real battery percentages and device services.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/11_bluetooth_ble.png" alt="Bluetooth Classic, BLE and GATT Explorer"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg><span class="chip">Net Guard</span></div>
+        <h3>See who's phoning home. Block it in one click.</h3>
+        <p>Inspect every live TCP and UDP socket with non-blocking Reverse-DNS, Public WAN vs. Private LAN vs. Listening badges, well-known service detection and a New External Connection Watchdog.</p>
+        <p>Switch to the Per-App Map and click <b>Block</b> to add a real, reversible Windows Defender Firewall rule for any executable.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/15_net_guard.png" alt="Net Guard Socket Inspector and 1-Click Firewall"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg><span class="chip">Events &amp; BSOD</span></div>
+        <h3>Decode crashes, GPU resets &amp; hardware errors.</h3>
+        <p>Audits Windows System and Application Event Logs automatically, tagging WHEA hardware faults, GPU driver TDR black-screen resets (<code>nvlddmkm</code> / <code>amdkmdag</code>), Disk I/O faults and Kernel-Power 41 unexpected shutdowns.</p>
+        <p>Reads <code>C:\Windows\Minidump\*.dmp</code> natively in Rust and grades your rig's health with a 0–10 Stability Score.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/16_events_bsod.png" alt="Windows Event Log, WHEA and BSOD Inspector"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg><span class="chip">Power &amp; Affinity</span></div>
+        <h3>Pin background clutter to E-Cores automatically.</h3>
+        <p>Process Lasso-style control without the subscription: switch Windows Power Plans in one click, auto-detect hybrid Intel P-Core and E-Core bitmasks, and pin browsers, Docker or updaters to Efficiency Cores so games keep fast Performance Cores all to themselves.</p>
+        <p>Saved rules auto-enforce every 3 seconds even after apps restart.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/17_automator_affinity.png" alt="Power Plans and Hybrid P-Core E-Core Automator"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg><span class="chip">9-Domain Lab</span></div>
+        <h3>Benchmark your whole PC, then compare later.</h3>
+        <ul>
+          <li>CPU (Single/Multi/Crypto), RAM (Bandwidth + Pointer-Chase Latency) and Storage (Seq + 4K IOPS)</li>
+          <li>GPU compute, Wi-Fi PHY &amp; clean-channel score, Bluetooth/BLE throughput</li>
+          <li>LAN gateway ping/jitter, real WAN download Mbps and OS syscall speed</li>
+          <li>Save labeled runs locally and diff before/after upgrades side by side</li>
+        </ul>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/13_benchmarks_suite.png" alt="9-Domain Storable Benchmark Suite"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="8" height="18" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span class="chip">Disk Treemap</span></div>
+        <h3>See what's eating your SSD in two seconds.</h3>
+        <p>A native Rust WinDirStat-style 3D cushion treemap paired with an expandable directory tree, file-extension statistics and a Top 100 Largest Files leaderboard.</p>
+        <p>Click any giant rectangle to locate forgotten ISOs or recordings, and safely move files to the Windows Recycle Bin with confirmation.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/09_windirstat_treemap.png" alt="WinDirStat Cushion Treemap"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+
+    <div class="feat">
+      <div>
+        <div class="tag"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg><span class="chip">F1 • ELI5</span></div>
+        <h3>Every single setting explained like you're five.</h3>
+        <p>Hover over <em>any</em> button, toggle, slider, dropdown, sidebar item or <code>(?)</code> badge anywhere in Caliper to get a structured plain-English card explaining <b>What it does</b>, <b>Why it matters</b> and <b>What it impacts</b>.</p>
+        <p>Press <kbd>F1</kbd> anytime for the searchable 56-entry ELI5 Encyclopedia and Green / Amber / Red Healthy Numbers Cheat Sheet.</p>
+      </div>
+      <div class="clip"><div class="win"><img loading="lazy" src="media/19_help_eli5_guide.png" alt="Comprehensive ELI5 Help Center"></div><button class="zoom-pill" type="button">Zoom</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="tour">
+  <div class="wrap">
+    <div class="intro">
+      <h2>The full tour.</h2>
+      <p>16 real GPU screenshots from a live Windows 11 workstation — click any chapter to jump straight to that screen, or press Auto-play.</p>
+    </div>
+    <div class="stage" style="padding:clamp(14px,3vw,38px)">
+      <div class="tour">
+        <div class="tour-screen">
+          <div class="win"><img id="tourImg" src="media/01_summary_v21_dark.png" alt="Caliper interactive tour"></div>
+          <div class="tour-bar">
+            <span class="cap" id="tourCap"><b>01. System Summary</b> — Full hardware overview with automatic XMP/EXPO checks.</span>
+            <div class="tour-ctrl">
+              <button type="button" id="tourPrev">&larr; Prev</button>
+              <button type="button" id="tourPlay">&#9654; Auto-play</button>
+              <button type="button" id="tourNext">Next &rarr;</button>
+            </div>
+          </div>
+        </div>
+        <ol class="chapters" id="chapters"></ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="more">
+  <div class="wrap">
+    <div class="intro">
+      <h2>Other features.</h2>
+    </div>
+    <div class="tips">
+      <div><h3>Hardware &amp; System Drift Diff.</h3><p>Save timestamped baselines and get a git-diff changelog across BIOS, OS build, GPU drivers, RAM speed, NVMe wear, Startup Apps, Installed Apps, Services and Benchmarks.</p></div>
+      <div><h3>Multi-pane split screen.</h3><p>View 1, 2 columns, 2 rows, 3 columns or a 2&times;2 quad mission-control grid simultaneously, alongside browser-style tabs (<kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Tab</kbd>).</p></div>
+      <div><h3>Interactive Graph Builder.</h3><p>Combine any of your 100+ live sensors onto custom saved charts — line, bar, scatter and 9-axis benchmark radar — persisted to <code>graphs.json</code>.</p></div>
+      <div><h3>Multi-threaded LAN IP Scanner.</h3><p>Angry IP Scanner engine with up to 256 threads: ICMP ping, Layer-2 ARP MAC vendor decoding, UDP/137 NetBIOS names, TCP ports, HTTP WebDetect and Wake-on-LAN.</p></div>
+      <div><h3>Resizable, multi-filter tables.</h3><p>Drag column borders, filter every column with math operators (<code>&gt;50</code>, <code>!chrome</code>, <code>tcp|udp</code>), and copy straight to Markdown or Excel/TSV.</p></div>
+      <div><h3>6 shadcn/ui themes.</h3><p>Switch cleanly between Dark (Zinc), Light Studio, Green, Amber, Blue and Slate, and collapse the sidebar to icons with <kbd>Ctrl</kbd>+<kbd>B</kbd>.</p></div>
+      <div><h3>Startup, Services &amp; Installed Apps.</h3><p>Reversible Startup App toggles, Windows Services Start/Stop, Installed Apps sorted by size, and active WTS user sessions in one clean place.</p></div>
+      <div><h3>Private &amp; offline by default.</h3><p>Zero accounts, zero cloud sync, zero analytics, zero telemetry phoning home. Everything runs locally on your own hardware.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="developers">
+  <div class="wrap">
+    <div class="intro">
+      <h2>For developers &amp; power users.</h2>
+    </div>
+    <div class="tips">
+      <div><h3>Built-in Prometheus &amp; REST API.</h3><p>Zero-bloat embedded HTTP server exposing a live browser dashboard (<code>/</code>), Prometheus metrics (<code>/metrics</code>) and JSON endpoints (<code>/api/v1/sensors</code>) — no 3rd-party PromDapter required.</p></div>
+      <div><h3>Unlimited Remote Nodes.</h3><p>Monitor unlimited remote PCs running Caliper over your LAN or WireGuard with <code>[HOSTNAME]</code> sensor grouping and zero per-seat licensing.</p></div>
+      <div><h3>9.5 MB native Rust binary.</h3><p>Zero Electron, zero 45 MB JVM runtime, zero garbage-collection pauses. Uses ~45 MB RAM and ~0.5% CPU while polling 100+ hardware sensors.</p></div>
+      <div><h3>HWiNFO64 Pro CLI automation.</h3><p>Drop-in report flags (<code>-h</code>, <code>-j</code>, <code>-x</code>, <code>-c</code>, <code>-r</code>, <code>--md-report</code> with <code>{comp_name}</code> expansion), headless CSV/JSONL logging and <code>--headless --server</code> mode.</p></div>
+      <div><h3>Custom formula sensors &amp; alerts.</h3><p>Write derived math sensors like <code>85.0 - gpu0_temp</code> without touching the Windows Registry, and trigger audio beeps or custom webhook/shell commands with cooldowns.</p></div>
+      <div><h3>Identity-safe process manager.</h3><p>Tracks every process by <code>(PID, Windows CreationTime)</code> so priority edits or terminates can never accidentally hit a recycled process ID.</p></div>
+      <div><h3>Direct Win32 &amp; kernel-free probes.</h3><p>Uses documented public Windows Win32, DXGI, SMBIOS, NVML, IP Helper, WLAN, WinRT BLE and IOCTL APIs — no unsigned kernel rootkit drivers.</p></div>
+      <div><h3>MIT Open Source.</h3><p>Full Rust Edition 2024 source code and native Windows Setup Wizard published in public on GitHub under the MIT licence.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="compare">
+  <div class="wrap">
+    <div class="intro">
+      <h2>Compared with other apps.</h2>
+      <p>Why install six separate utilities (and three subscriptions) when one 9.5 MB Rust app does it all? Prices in US dollars. If anything here is out of date, <a href="https://github.com/JakeTheRabbit/hwforge-pro/issues">open an issue</a> and it will be fixed.</p>
+    </div>
+    <div class="cmpbox">
+      <label class="diff-only"><input type="checkbox" id="diffOnly"> Only show rows where the apps differ</label>
+      <div class="scroll"><table class="cmp" id="cmp"></table></div>
+      <p class="legend"><span class="c yes">&#10003;</span> Yes <span class="c part">~</span> Partly, see the note <span class="c no">&#10005;</span> No</p>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="intro">
+      <h2>Install and questions.</h2>
+    </div>
+    <div class="faq">
+      <details open>
+        <summary>How do I install Caliper on Windows?</summary>
+        <div class="a">
+          <p>Download the <a href="https://github.com/JakeTheRabbit/hwforge-pro/releases/latest" data-asset="Setup-x64.exe">Windows Setup Wizard (.exe)</a> or the standalone <a href="https://github.com/JakeTheRabbit/hwforge-pro/releases/latest" data-asset="hwforge-x64.exe">Portable binary (.exe)</a> for Windows 10 &amp; 11 x64. Per-user installation goes cleanly into <code>%LOCALAPPDATA%\Programs\HWForge</code> with no Administrator prompt required and registers in Windows Settings &rarr; Installed Apps for one-click uninstall.</p>
+          <p>Because Caliper isn't signed with a paid EV certificate yet, Windows SmartScreen may ask once on first run: click <b>More info</b>, then <b>Run anyway</b>.</p>
+          <p>For scripted or enterprise deployment, pass <code>--silent</code> to the setup wizard.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Wait — why are the GitHub repo and binary still named HWForge?</summary>
+        <div class="a">
+          <p><b>Caliper</b> started life as <em>HWForge Pro</em>. To keep existing bookmarks, installed paths, config files (<code>%APPDATA%\HWForge</code>) and release URLs working seamlessly without breaking anyone's upgrade, the GitHub repository and current binaries remain compatible while we roll out the Caliper brand.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Does it cost anything or have a 12-hour timeout?</summary>
+        <div class="a"><p>No. Caliper is 100% free and open source under the MIT licence — even for commercial or enterprise use. Shared Memory v2, Remote Monitoring, RTSS In-Game OSD pins, CLI automation and Prometheus exports are completely unlimited.</p></div>
+      </details>
+      <details>
+        <summary>Do I need Administrator rights to run it?</summary>
+        <div class="a"><p>Not for everyday use! CPU/GPU/RAM/Network telemetry, Wi-Fi/BLE scanning, Flight Recorder, Lag Forensics, Benchmarks and Disk Treemap all work as a standard Windows user. If you want to read kernel BSOD dumps in <code>C:\Windows\Minidump</code>, publish to <code>Global\</code> Shared Memory for elevated apps, or block apps in Windows Firewall without per-action UAC prompts, click <b>Restart as Administrator</b> inside Pro Hub.</p></div>
+      </details>
+      <details>
+        <summary>Does anything get sent online?</summary>
+        <div class="a"><p>No. Caliper has zero analytics, zero telemetry phoning home and no account system. The only network traffic it ever initiates is what you explicitly trigger — such as the WAN speed benchmark, LAN IP scanner, Reverse-DNS lookups in Net Guard, or connecting to your own remote LAN machines.</p></div>
+      </details>
+      <details>
+        <summary>How do I connect Prometheus, Grafana or Stream Deck?</summary>
+        <div class="a"><p>Open <b>Pro Hub</b> and enable the embedded telemetry server (default <code>127.0.0.1:19850</code>, or bind <code>0.0.0.0:19850</code> for LAN access). Point Prometheus at <code>/metrics</code> or open <code>/</code> in any phone or desktop browser. For Stream Deck, Rainmeter or LCD sensor panels, Shared Memory v2 (<code>HWiNFO_SENS_SM2</code>) is enabled automatically with no 12-hour limit.</p></div>
+      </details>
+      <details>
+        <summary>Why does it use so little memory compared to other dashboards?</summary>
+        <div class="a"><p>Caliper is compiled straight to native x86_64 machine code in Rust with GPU-accelerated immediate-mode rendering — there is no embedded Chromium browser (Electron), no Node.js runtime and no Java Virtual Machine. Close the window with <b>Tray</b> enabled to keep Flight Recorder, Lag Forensics and Process Lasso rules running silently in the background.</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="float" id="float" aria-hidden="true">
+  <a class="pill" id="floatMain" data-asset="Setup-x64.exe" href="https://github.com/JakeTheRabbit/hwforge-pro/releases/latest" tabindex="-1">Download Installer (.exe)</a>
+  <a class="pill ghost" data-asset="hwforge-x64.exe" href="https://github.com/JakeTheRabbit/hwforge-pro/releases/latest" tabindex="-1">Portable (.exe)</a>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="logo" href="#"><img src="icon.svg" alt="">Caliper</a></div>
+      <div><h4>Caliper</h4><ul><li><a href="#features">Features</a></li><li><a href="#tour">Full Tour</a></li><li><a href="#developers">For developers</a></li><li><a href="#compare">Compare</a></li></ul></div>
+      <div><h4>Download</h4><ul><li><a href="#faq" data-asset="Setup-x64.exe">Windows Installer (.exe)</a></li><li><a href="#faq" data-asset="hwforge-x64.exe">Portable Binary (.exe)</a></li><li><a href="https://github.com/JakeTheRabbit/hwforge-pro/releases/latest">SHA-256 Checksums</a></li><li><a href="https://github.com/JakeTheRabbit/hwforge-pro/releases">All releases</a></li></ul></div>
+      <div><h4>Project</h4><ul><li><a href="https://github.com/JakeTheRabbit/hwforge-pro">Source on GitHub</a></li><li><a href="https://github.com/JakeTheRabbit/hwforge-pro/issues">Report a problem</a></li><li><a href="https://github.com/JakeTheRabbit/hwforge-pro/blob/main/LICENSE">MIT Licence</a></li><li><a href="https://jaketherabbit.github.io/Grabbit---Screenshot-tool-for-vibe-coders/">Also by us: Grabbit</a></li></ul></div>
+    </div>
+    <p class="fine">Caliper <span id="ver2">v2.1.0</span> (formerly HWForge Pro). Built in Rust. MIT licence.</p>
+  </div>
+</footer>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged screenshot">
+  <div>
+    <img id="lbImg" src="" alt="">
+    <div class="lb-cap" id="lbCap"></div>
+  </div>
+</div>
+
+<script>
+// Mobile menu.
+const menu = document.getElementById("menu"), links = document.getElementById("links");
+menu.onclick = () => { const o = links.classList.toggle("open"); menu.setAttribute("aria-expanded", o); };
+links.onclick = (e) => { if (e.target.tagName === "A") links.classList.remove("open"); };
+
+// Dark by default; toggle remembers choice.
+const themeBtn = document.getElementById("theme"), themeMeta = document.querySelector('meta[name="theme-color"]');
+const setTheme = (light) => {
+  if (light) document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
+  themeBtn.setAttribute("aria-label", light ? "Switch to dark mode" : "Switch to light mode");
+  themeMeta.content = light ? "#ffffff" : "#12151c";
+  try { localStorage.setItem("caliper_theme", light ? "light" : "dark"); } catch (e) {}
+};
+setTheme(document.documentElement.dataset.theme === "light");
+themeBtn.onclick = () => setTheme(document.documentElement.dataset.theme !== "light");
+
+// Hero interactive view switcher.
+const heroImg = document.getElementById("heroImg");
+document.querySelectorAll("#heroTabs button").forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll("#heroTabs button").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    heroImg.src = b.dataset.img;
+    heroImg.alt = b.dataset.alt;
+  };
+});
+
+// Lightbox zoom on any screenshot.
+const lb = document.getElementById("lightbox"), lbImg = document.getElementById("lbImg"), lbCap = document.getElementById("lbCap");
+const openLb = (src, alt) => { lbImg.src = src; lbImg.alt = alt || ""; lbCap.textContent = alt || ""; lb.classList.add("open"); };
+const closeLb = () => lb.classList.remove("open");
+lb.onclick = closeLb;
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeLb(); });
+document.querySelectorAll(".stage img, .clip img").forEach((img) => {
+  img.addEventListener("click", () => openLb(img.src, img.alt));
+});
+document.querySelectorAll(".zoom-pill").forEach((btn) => {
+  btn.onclick = () => { const img = btn.closest(".clip").querySelector("img"); openLb(img.src, img.alt); };
+});
+
+// Interactive 16-chapter screenshot tour.
+const TOUR = [
+  ["media/01_summary_v21_dark.png", "System Summary", "Live CPU, GPU, RAM, Drives, Monitors & automatic XMP/EXPO checks."],
+  ["media/14_forensics_lag.png", "Lag Forensics", "Real-time bottleneck verdict, 5 subsystem pressure meters & 1-click Dossier export."],
+  ["media/02_sensors_chart.png", "Live Sensors & Plot", "100+ live readings with Min/Max/Avg, sparklines, baselines and multi-series plotting."],
+  ["media/03_power_freq_pe_cores.png", "P-Core vs E-Core Matrix", "Per-core boost frequencies, hybrid topology tiles and instantaneous GPU Watts."],
+  ["media/04_flight_recorder.png", "Flight Recorder", "Time-travel scrubbing through up to 1 hour of system load and top processes."],
+  ["media/12_visualizer_studio.png", "Graph Builder Studio", "Combine any live sensors onto custom saved charts, histograms and radar plots."],
+  ["media/10_wifi_analyzer.png", "Wi-Fi 6E / 7 RF Analyzer", "Spectrum overlap curves, RSSI timeline, Channel Advisor, IE dissector & Wireshark .pcap."],
+  ["media/11_bluetooth_ble.png", "Bluetooth & BLE GATT", "Classic BR/EDR + active BLE 5.x beacon decoder, proximity radar & live GATT battery reads."],
+  ["media/15_net_guard.png", "Net Guard & Firewall", "Enriched TCP/UDP sockets, Reverse-DNS, WAN/LAN scopes & 1-click Windows Firewall block."],
+  ["media/08_ip_scanner.png", "LAN IP Scanner", "Up to 256-thread ICMP, ARP MAC vendors, NetBIOS names, port scan & Wake-on-LAN."],
+  ["media/16_events_bsod.png", "Events, WHEA & BSOD", "Windows Event Log audit, GPU TDR & WHEA tagging, Minidump parser & 0-10 Stability Score."],
+  ["media/17_automator_affinity.png", "Power & Affinity Automator", "Windows Power Plan switcher, hybrid P/E-core bitmasks & auto-enforced per-app rules."],
+  ["media/18_system_drift.png", "System Drift Diff", "Git-diff changelog across BIOS, drivers, RAM, NVMe wear, startup apps, services & benchmarks."],
+  ["media/09_windirstat_treemap.png", "Disk Cushion Treemap", "Native Rust WinDirStat 3D treemap, file extension stats, Top 100 files & safe cleanup."],
+  ["media/13_benchmarks_suite.png", "9-Domain Benchmark Lab", "CPU, RAM, Disk, GPU, Wi-Fi, BT, LAN, WAN & OS tests with storable run comparison."],
+  ["media/19_help_eli5_guide.png", "ELI5 Help Center (F1)", "56 plain-English guides, Healthy Numbers Cheat Sheet & universal tooltips on every setting."],
+];
+const tourImg = document.getElementById("tourImg"), tourCap = document.getElementById("tourCap"), list = document.getElementById("chapters");
+let tourIdx = 0, tourTimer = null;
+const showTour = (i) => {
+  tourIdx = (i + TOUR.length) % TOUR.length;
+  const [src, title, desc] = TOUR[tourIdx];
+  tourImg.src = src; tourImg.alt = `${title} — ${desc}`;
+  tourCap.innerHTML = `<b>${String(tourIdx + 1).padStart(2, "0")}. ${title}</b> — ${desc}`;
+  list.querySelectorAll("button").forEach((b, j) => b.classList.toggle("on", j === tourIdx));
+};
+TOUR.forEach(([, title], i) => {
+  const b = document.createElement("button");
+  b.innerHTML = `<span class="num">${String(i + 1).padStart(2, "0")}</span><span>${title}</span>`;
+  b.onclick = () => { stopAuto(); showTour(i); };
+  const li = document.createElement("li"); li.append(b); list.append(li);
+});
+const playBtn = document.getElementById("tourPlay");
+const stopAuto = () => { if (tourTimer) { clearInterval(tourTimer); tourTimer = null; playBtn.innerHTML = "&#9654; Auto-play"; } };
+playBtn.onclick = () => {
+  if (tourTimer) { stopAuto(); return; }
+  playBtn.innerHTML = "&#9208; Pause";
+  tourTimer = setInterval(() => showTour(tourIdx + 1), 3500);
+};
+document.getElementById("tourPrev").onclick = () => { stopAuto(); showTour(tourIdx - 1); };
+document.getElementById("tourNext").onclick = () => { stopAuto(); showTour(tourIdx + 1); };
+showTour(0);
+
+// Floating download pills.
+const floatBar = document.getElementById("float"), heroPills = document.getElementById("pills"), faq = document.getElementById("faq");
+const syncFloat = () => {
+  const s = heroPills.getBoundingClientRect().bottom < 0 && faq.getBoundingClientRect().top > innerHeight * .7;
+  if (s === floatBar.classList.contains("show")) return;
+  floatBar.classList.toggle("show", s);
+  floatBar.setAttribute("aria-hidden", !s);
+  floatBar.querySelectorAll("a").forEach((a) => a.tabIndex = s ? 0 : -1);
+};
+addEventListener("scroll", syncFloat, { passive: true }); addEventListener("resize", syncFloat); syncFloat();
+
+// Interactive Comparison Matrix (with crisp inline monogram badges — zero external image hotlinks).
+const APPS = [
+  ["Caliper", "icon", "Free", "#2563eb"],
+  ["HWiNFO64 Free", "HW", "Free", "#475569"],
+  ["HWiNFO64 Pro", "HP", "$25+/yr", "#0f766e"],
+  ["TMOG Pro", "TM", "$39.95", "#7c3aed"],
+  ["Process Lasso", "PL", "$29+", "#b45309"],
+  ["inSSIDer / NetSpot", "RF", "$49+", "#0369a1"],
+  ["GlassWire", "GW", "$39/yr", "#be123c"],
+  ["WinDirStat", "WD", "Free", "#15803d"],
+];
+const Y = true, N = false;
+const ROWS = [
+  ["Cost & architecture"],
+  ["Free for personal & commercial use", Y, "Personal only", N, N, N, N, N, Y],
+  ["Open source", "+MIT", N, N, N, N, N, N, "+GPL"],
+  ["Single small native binary (~9.5 MB Rust)", Y, Y, Y, Y, Y, N, N, Y],
+  ["No 12-hour timeout or feature paywalls", Y, N, Y, Y, Y, Y, Y, Y],
+  ["Plain-English ELI5 tooltips on every setting", Y, N, N, N, N, N, N, N],
+  ["Hardware sensors & pro telemetry"],
+  ["Deep hardware tree (CPUID, SMBIOS, NVML, NVMe)", Y, Y, Y, "Partial", N, N, N, N],
+  ["Unlimited Shared Memory v2 (HWiNFO ABI)", Y, "12h limit", Y, N, N, N, N, N],
+  ["Unlimited RTSS in-game OSD & floating HUD", Y, "5 items max", Y, N, N, N, N, N],
+  ["Built-in Prometheus /metrics & Web UI", Y, "3rd-party", "3rd-party", N, N, N, N, N],
+  ["Unlimited remote LAN/WAN sensor nodes", Y, "5 hosts / 12h", "Paid/seat", N, N, N, N, N],
+  ["Diagnostics, lag & crash forensics"],
+  ["Real-time 'Why did my PC lag?' bottleneck engine", Y, N, N, N, N, N, N, N],
+  ["Flight Recorder (1-hour time-travel scrubbing)", Y, N, N, Y, N, N, N, N],
+  ["WHEA, GPU TDR & native BSOD Minidump parser", Y, "WHEA counter", "WHEA counter", N, N, N, N, N],
+  ["Hardware & Software Drift Diff snapshots", Y, N, N, N, N, N, N, N],
+  ["1-click Markdown & HTML Diagnostic Dossier", Y, "Reports", "CLI Reports", N, N, N, N, N],
+  ["Wireless, network & firewall"],
+  ["Wi-Fi 6E/7 RF spectrum, IE dissector & .pcap", Y, N, N, N, N, Y, N, N],
+  ["Bluetooth Classic + BLE 5.x & live GATT battery", Y, N, N, N, N, N, N, N],
+  ["Live socket Reverse-DNS & 1-click Firewall Block", Y, N, N, "Sockets only", N, N, Y, N],
+  ["Multi-threaded LAN IP Scanner & Wake-on-LAN", Y, N, N, N, N, N, "LAN list", N],
+  ["System control, storage & benchmarks"],
+  ["Hybrid P-Core / E-Core affinity & power automator", Y, N, N, N, Y, N, N, N],
+  ["3D Cushion Disk Treemap & Recycle Bin cleanup", Y, N, N, "Folder list", N, N, N, Y],
+  ["9-Domain Full-System Benchmark Suite & history", Y, N, N, "Basic", N, N, N, N],
+];
+(() => {
+  const t = document.getElementById("cmp");
+  const cell = (v) => v === true ? '<span class="c yes">&#10003;</span>' : v === false ? '<span class="c no">&#10005;</span>' : v[0] === "+" ? `<span class="c yes">&#10003;</span><span class="note">${v.slice(1)}</span>` : `<span class="c part">~</span><span class="note">${v}</span>`;
+  const feats = ROWS.filter((r) => r.length > 1);
+  const score = APPS.map((_, i) => feats.filter((r) => r[i + 1] !== false).length);
+  let html = `<thead><tr><th class="f"></th>${APPS.map(([n, mono, price, col], i) => {
+    const badge = mono === "icon" ? `<img class="app-ico" src="icon.svg" alt="">` : `<span class="app-badge" style="background:${col}">${mono}</span>`;
+    return `<th class="${i ? "" : "me"}">${badge}<span class="name">${n}</span><span class="price">${price}</span><span class="score">${score[i]} of ${feats.length}</span></th>`;
+  }).join("")}</tr></thead><tbody>`;
+  for (const r of ROWS) {
+    if (r.length === 1) { html += `<tr class="group"><td colspan="${APPS.length + 1}">${r[0]}</td></tr>`; continue; }
+    const v = r.slice(1), same = v.every((x) => x === v[0]), only = v[0] !== false && v.slice(1).every((x) => x === false);
+    html += `<tr class="${same ? "is-same" : ""}"><td class="f">${r[0]}${only ? '<span class="only">Only Caliper</span>' : ""}</td>${v.map((x, i) => `<td class="${i ? "" : "me"}">${cell(x)}</td>`).join("")}</tr>`;
+  }
+  t.innerHTML = html + "</tbody>";
+  document.getElementById("diffOnly").onchange = (e) => t.querySelectorAll("tr.is-same").forEach((r) => r.classList.toggle("same", e.target.checked));
+})();
+
+// Dynamically point all download buttons at the latest GitHub Release assets.
+(async () => {
+  const latest = "https://github.com/JakeTheRabbit/hwforge-pro/releases/latest";
+  try {
+    const rel = await (await fetch("https://api.github.com/repos/JakeTheRabbit/hwforge-pro/releases/latest")).json();
+    const assets = rel.assets || [];
+    if (rel.tag_name) document.getElementById("ver").textContent = document.getElementById("ver2").textContent = rel.tag_name;
+    document.querySelectorAll("[data-asset]").forEach((a) => {
+      const match = assets.find((x) => x.name.endsWith(a.dataset.asset));
+      a.href = match ? match.browser_download_url : latest;
+    });
+  } catch {
+    document.querySelectorAll("[data-asset]").forEach((a) => { a.href = latest; });
+  }
+})();
+</script>
+</body>
+</html>
