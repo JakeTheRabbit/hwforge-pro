@@ -1,10 +1,16 @@
+pub mod automator_view;
 pub mod bench_procs;
 pub mod bluetooth_view;
 pub mod custom_alerts;
+pub mod drift_view;
+pub mod event_crash_view;
 pub mod flight_view;
+pub mod forensics_view;
 pub mod ipscan_view;
 pub mod m3;
+pub mod net_guard_view;
 pub mod osd;
+pub mod palette;
 pub mod power_freq;
 pub mod pro_hub;
 pub mod processes_view;
@@ -18,13 +24,16 @@ pub mod wifi_view;
 pub mod windirstat_view;
 
 use crate::model::{AppConfig, SystemInventory, TelemetrySnapshot, TemperatureUnit, UiTheme};
+use crate::pro::dossier::{export_diagnostic_html, generate_diagnostic_markdown};
 use crate::pro::flight_recorder::FlightRecorder;
+use crate::pro::forensics::ForensicsEngine;
 use crate::pro::remote::RemoteHttpServer;
 use crate::pro::startup::format_spec_sheet;
 use crate::pro::tray::{SystemTrayHandle, TrayCommand};
 use crate::sensors::TelemetryController;
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Vec2};
 use m3::{apply_m3_style, m3_chip, shadcn_nav_item, M3Palette};
+use palette::{render_command_palette, CommandPaletteState, PaletteAction};
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
@@ -34,16 +43,21 @@ use std::time::{Duration, Instant};
 pub enum ActiveTab {
     Summary,
     Visualizer,
+    Forensics,
     SystemTree,
     Sensors,
     PowerFreq,
     FlightRecorder,
+    EventsCrash,
     WifiAnalyzer,
     BluetoothScanner,
     IpScanner,
+    NetGuard,
     Connections,
     Processes,
     DiskSpace,
+    Automator,
+    SystemDrift,
     StartupApps,
     Services,
     InstalledApps,
@@ -58,16 +72,21 @@ impl ActiveTab {
         match self {
             ActiveTab::Summary => "🖥",
             ActiveTab::Visualizer => "📈",
+            ActiveTab::Forensics => "🔍",
             ActiveTab::SystemTree => "🌳",
             ActiveTab::Sensors => "📊",
             ActiveTab::PowerFreq => "⚡",
             ActiveTab::FlightRecorder => "📼",
+            ActiveTab::EventsCrash => "📋",
             ActiveTab::WifiAnalyzer => "📶",
             ActiveTab::BluetoothScanner => "🔵",
             ActiveTab::IpScanner => "📡",
+            ActiveTab::NetGuard => "🔒",
             ActiveTab::Connections => "🔌",
             ActiveTab::Processes => "⚙",
             ActiveTab::DiskSpace => "💾",
+            ActiveTab::Automator => "🔧",
+            ActiveTab::SystemDrift => "🔄",
             ActiveTab::StartupApps => "🚀",
             ActiveTab::Services => "🛠",
             ActiveTab::InstalledApps => "📦",
@@ -82,16 +101,21 @@ impl ActiveTab {
         match self {
             ActiveTab::Summary => "Summary",
             ActiveTab::Visualizer => "Graph Builder",
+            ActiveTab::Forensics => "Lag Forensics",
             ActiveTab::SystemTree => "System Info",
             ActiveTab::Sensors => "Sensors",
             ActiveTab::PowerFreq => "Power & Freq",
             ActiveTab::FlightRecorder => "Flight Recorder",
+            ActiveTab::EventsCrash => "Events & BSOD",
             ActiveTab::WifiAnalyzer => "Wi-Fi Analyzer",
             ActiveTab::BluetoothScanner => "Bluetooth & BLE",
             ActiveTab::IpScanner => "IP Scanner",
+            ActiveTab::NetGuard => "Net Guard",
             ActiveTab::Connections => "Connections",
             ActiveTab::Processes => "Processes",
             ActiveTab::DiskSpace => "Disk Treemap",
+            ActiveTab::Automator => "Power & Affinity",
+            ActiveTab::SystemDrift => "System Drift",
             ActiveTab::StartupApps => "Startup Apps",
             ActiveTab::Services => "Services",
             ActiveTab::InstalledApps => "Installed Apps",
@@ -103,14 +127,24 @@ impl ActiveTab {
     }
 }
 
-const NAV_CATEGORIES: &[(&str, &[ActiveTab])] = &[
+pub const NAV_CATEGORIES: &[(&str, &[ActiveTab])] = &[
     (
         "OVERVIEW",
-        &[ActiveTab::Summary, ActiveTab::Visualizer, ActiveTab::SystemTree],
+        &[
+            ActiveTab::Summary,
+            ActiveTab::Visualizer,
+            ActiveTab::Forensics,
+            ActiveTab::SystemTree,
+        ],
     ),
     (
-        "TELEMETRY",
-        &[ActiveTab::Sensors, ActiveTab::PowerFreq, ActiveTab::FlightRecorder],
+        "TELEMETRY & HEALTH",
+        &[
+            ActiveTab::Sensors,
+            ActiveTab::PowerFreq,
+            ActiveTab::FlightRecorder,
+            ActiveTab::EventsCrash,
+        ],
     ),
     (
         "NETWORK & WIRELESS",
@@ -118,13 +152,16 @@ const NAV_CATEGORIES: &[(&str, &[ActiveTab])] = &[
             ActiveTab::WifiAnalyzer,
             ActiveTab::BluetoothScanner,
             ActiveTab::IpScanner,
+            ActiveTab::NetGuard,
             ActiveTab::Connections,
         ],
     ),
     (
-        "SYSTEM & STORAGE",
+        "SYSTEM & CONTROL",
         &[
             ActiveTab::Processes,
+            ActiveTab::Automator,
+            ActiveTab::SystemDrift,
             ActiveTab::DiskSpace,
             ActiveTab::StartupApps,
             ActiveTab::Services,
@@ -183,6 +220,14 @@ pub struct HwForgeApp {
     collapsed_sections: HashSet<&'static str>,
 
     // View states
+    palette_state: CommandPaletteState,
+    forensics_engine: ForensicsEngine,
+    last_forensics_tick: Instant,
+    forensics_state: forensics_view::ForensicsUiState,
+    net_guard_state: net_guard_view::NetGuardUiState,
+    event_crash_state: event_crash_view::EventCrashUiState,
+    drift_state: drift_view::DriftUiState,
+    automator_state: automator_view::AutomatorUiState,
     visualizer_state: visualizer_view::VisualizerUiState,
     tree_state: tree::TreeState,
     sensors_state: sensors_view::SensorsViewState,
@@ -200,7 +245,7 @@ pub struct HwForgeApp {
 
     applied_theme: Option<UiTheme>,
     palette: M3Palette,
-    copied_toast_until: Option<Instant>,
+    toast_msg: Option<(String, Instant)>,
     screenshot_path: Option<String>,
     screenshot_requested: bool,
     started_at: Instant,
@@ -264,6 +309,9 @@ impl HwForgeApp {
             None
         };
 
+        let automator_state = automator_view::AutomatorUiState::new(&inventory);
+        let now = Instant::now();
+
         Self {
             inventory,
             telemetry,
@@ -279,6 +327,14 @@ impl HwForgeApp {
             pane_tab_ids: [1, 1, 1, 1],
             focused_pane: 0,
             collapsed_sections: HashSet::new(),
+            palette_state: CommandPaletteState::default(),
+            forensics_engine: ForensicsEngine::default(),
+            last_forensics_tick: now - Duration::from_secs(2),
+            forensics_state: forensics_view::ForensicsUiState::default(),
+            net_guard_state: net_guard_view::NetGuardUiState::default(),
+            event_crash_state: event_crash_view::EventCrashUiState::default(),
+            drift_state: drift_view::DriftUiState::default(),
+            automator_state,
             visualizer_state: visualizer_view::VisualizerUiState::default(),
             tree_state: tree::TreeState::default(),
             sensors_state: sensors_view::SensorsViewState::default(),
@@ -295,10 +351,10 @@ impl HwForgeApp {
             pro_hub_state: pro_hub::ProHubState::new(&default_bind, &comp),
             applied_theme: None,
             palette: M3Palette::for_theme(init_theme),
-            copied_toast_until: None,
+            toast_msg: None,
             screenshot_path,
             screenshot_requested: false,
-            started_at: Instant::now(),
+            started_at: now,
         }
     }
 
@@ -430,6 +486,23 @@ impl HwForgeApp {
                 p,
                 &mut self.visualizer_state,
             ),
+            ActiveTab::Forensics => {
+                let ev_snap = self.event_crash_state.engine.state.read().unwrap().clone();
+                let wifi_snap = self.wifi_state.engine.state.read().unwrap().clone();
+                let latest_bench = self.bench_procs_state.bench.saved_runs.first();
+                forensics_view::render_forensics(
+                    ui,
+                    &self.inventory,
+                    snap,
+                    &mut self.forensics_engine,
+                    &ev_snap,
+                    &wifi_snap,
+                    latest_bench,
+                    temp_unit,
+                    p,
+                    &mut self.forensics_state,
+                );
+            }
             ActiveTab::Sensors => sensors_view::render_sensors(
                 ui,
                 snap,
@@ -452,6 +525,9 @@ impl HwForgeApp {
                 temp_unit,
                 &mut self.flight_state,
             ),
+            ActiveTab::EventsCrash => {
+                event_crash_view::render_event_crash(ui, p, &mut self.event_crash_state);
+            }
             ActiveTab::Processes => processes_view::render_processes(
                 ui,
                 snap,
@@ -459,6 +535,9 @@ impl HwForgeApp {
                 p,
                 &mut self.procs_state,
             ),
+            ActiveTab::NetGuard => {
+                net_guard_view::render_net_guard(ui, snap, p, &mut self.net_guard_state);
+            }
             ActiveTab::Connections => tmog_views::render_connections(ui, snap, &mut self.tmog_state),
             ActiveTab::IpScanner => {
                 ipscan_view::render_ip_scanner(ui, &self.config, p, &mut self.ipscan_state)
@@ -466,6 +545,23 @@ impl HwForgeApp {
             ActiveTab::WifiAnalyzer => wifi_view::render_wifi_analyzer(ui, p, &mut self.wifi_state),
             ActiveTab::BluetoothScanner => {
                 bluetooth_view::render_bluetooth_scanner(ui, p, &mut self.bluetooth_state)
+            }
+            ActiveTab::Automator => automator_view::render_automator(
+                ui,
+                &self.inventory,
+                snap,
+                p,
+                &mut self.automator_state,
+            ),
+            ActiveTab::SystemDrift => {
+                let latest_bench = self.bench_procs_state.bench.saved_runs.first();
+                drift_view::render_drift(
+                    ui,
+                    &self.inventory,
+                    latest_bench,
+                    p,
+                    &mut self.drift_state,
+                );
             }
             ActiveTab::StartupApps => tmog_views::render_startup_apps(ui, &mut self.tmog_state),
             ActiveTab::Services => tmog_views::render_services(ui, &mut self.tmog_state),
@@ -650,30 +746,38 @@ impl eframe::App for HwForgeApp {
             return;
         }
 
-        // Keyboard shortcuts: Ctrl+B (sidebar), Ctrl+T (new tab), Ctrl+W (close tab), Ctrl+Tab (next tab)
-        let (toggle_sb, new_tab_key, close_tab_key, next_tab_key) = ctx.input(|i| {
+        // Keyboard shortcuts: Ctrl+K (palette), Ctrl+B (sidebar), Ctrl+T (new tab), Ctrl+W (close tab), Ctrl+Tab (next tab)
+        let (open_palette_key, toggle_sb, new_tab_key, close_tab_key, next_tab_key) = ctx.input(|i| {
             let ctrl = i.modifiers.ctrl || i.modifiers.command;
             (
+                ctrl && i.key_pressed(egui::Key::K),
                 ctrl && i.key_pressed(egui::Key::B),
                 ctrl && i.key_pressed(egui::Key::T),
                 ctrl && i.key_pressed(egui::Key::W),
                 ctrl && i.key_pressed(egui::Key::Tab),
             )
         });
-        if toggle_sb {
+        if open_palette_key {
+            if self.palette_state.open {
+                self.palette_state.open = false;
+            } else {
+                self.palette_state.open_palette();
+            }
+        }
+        if toggle_sb && !self.palette_state.open {
             let mut c = self.config.write().unwrap();
             c.sidebar_collapsed = !c.sidebar_collapsed;
             let _ = c.save();
         }
-        if new_tab_key {
+        if new_tab_key && !self.palette_state.open {
             let cur_v = self.active_view();
             self.create_new_tab(cur_v);
         }
-        if close_tab_key {
+        if close_tab_key && !self.palette_state.open {
             let tid = self.focused_tab_id();
             self.close_tab_id(tid);
         }
-        if next_tab_key && self.tabs.len() > 1 {
+        if next_tab_key && !self.palette_state.open && self.tabs.len() > 1 {
             let cur_tid = self.focused_tab_id();
             if let Some(idx) = self.tabs.iter().position(|t| t.id == cur_tid) {
                 let next_id = self.tabs[(idx + 1) % self.tabs.len()].id;
@@ -682,6 +786,14 @@ impl eframe::App for HwForgeApp {
         }
 
         let snap = self.telemetry.read().unwrap().clone();
+
+        // Continuous Forensics & Process Lasso Automator background ticks
+        if self.last_forensics_tick.elapsed() >= Duration::from_millis(950) {
+            self.last_forensics_tick = Instant::now();
+            self.forensics_engine.analyze_tick(&self.inventory, &snap);
+        }
+        self.automator_state.engine.tick_enforce(&snap);
+
         let (temp_unit, cur_theme, sidebar_collapsed, close_to_tray) = {
             let c = self.config.read().unwrap();
             (c.temp_unit, c.theme, c.sidebar_collapsed, c.close_to_tray)
@@ -714,7 +826,29 @@ impl eframe::App for HwForgeApp {
                     }
 
                     ui.label(RichText::new("⚡ HWForge Pro").size(15.5).strong().color(p.on_surface));
-                    m3_chip(ui, "v1.4 • shadcn/ui", p.surface_container_high, p.on_surface_variant);
+                    m3_chip(ui, "v2.0 • shadcn/ui", p.surface_container_high, p.on_surface_variant);
+
+                    ui.add_space(6.0);
+                    let search_btn = egui::Button::new(
+                        RichText::new("🔍 Search sensors, apps, views...   Ctrl+K")
+                            .size(11.5)
+                            .color(p.on_surface_variant),
+                    )
+                    .fill(p.surface_container_low);
+                    if ui
+                        .add(search_btn)
+                        .on_hover_text("Open Command Palette & Global Instant Search (Ctrl+K)")
+                        .clicked()
+                    {
+                        self.palette_state.open_palette();
+                    }
+
+                    if let Some((ref msg, until)) = self.toast_msg {
+                        if Instant::now() < until {
+                            ui.add_space(4.0);
+                            m3_chip(ui, msg, p.secondary_container, p.success);
+                        }
+                    }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
@@ -740,7 +874,7 @@ impl eframe::App for HwForgeApp {
                         let mut chosen = cur_theme;
                         egui::ComboBox::from_id_salt("phosphor_theme_cb")
                             .selected_text(chosen.label())
-                            .width(142.0)
+                            .width(136.0)
                             .show_ui(ui, |ui| {
                                 for t in [
                                     UiTheme::CyberObsidian,
@@ -768,12 +902,49 @@ impl eframe::App for HwForgeApp {
                             let _ = c.save();
                         }
 
-                        let copied_active = self.copied_toast_until.map(|t| Instant::now() < t).unwrap_or(false);
-                        let copy_lbl = if copied_active { "Copied" } else { "Specs" };
-                        if ui.button(copy_lbl).on_hover_text("Copy Markdown PC Spec Sheet").clicked() {
+                        if ui
+                            .button("Dossier")
+                            .on_hover_text("Export full HTML Diagnostic Dossier to Desktop & open in browser")
+                            .clicked()
+                        {
+                            let ev_snap = self.event_crash_state.engine.state.read().unwrap().clone();
+                            let wifi_snap = self.wifi_state.engine.state.read().unwrap().clone();
+                            let latest_bench = self.bench_procs_state.bench.saved_runs.first();
+                            let md = generate_diagnostic_markdown(
+                                &self.inventory,
+                                &snap,
+                                &self.forensics_engine,
+                                &ev_snap,
+                                &wifi_snap,
+                                latest_bench,
+                                temp_unit,
+                            );
+                            match export_diagnostic_html(&md, &self.inventory.computer_name) {
+                                Ok(path) => {
+                                    let _ = std::process::Command::new("cmd")
+                                        .args(["/C", "start", "", &path.display().to_string()])
+                                        .spawn();
+                                    self.toast_msg = Some((
+                                        "HTML Dossier saved to Desktop".into(),
+                                        Instant::now() + Duration::from_secs(3),
+                                    ));
+                                }
+                                Err(e) => {
+                                    self.toast_msg = Some((
+                                        format!("Dossier error: {e}"),
+                                        Instant::now() + Duration::from_secs(3),
+                                    ));
+                                }
+                            }
+                        }
+
+                        if ui.button("Specs").on_hover_text("Copy Markdown PC Spec Sheet").clicked() {
                             let sheet = format_spec_sheet(&self.inventory, &snap, temp_unit);
                             ctx.copy_text(sheet);
-                            self.copied_toast_until = Some(Instant::now() + Duration::from_secs(2));
+                            self.toast_msg = Some((
+                                "Copied Spec Sheet".into(),
+                                Instant::now() + Duration::from_secs(2),
+                            ));
                         }
 
                         let mut osd_on = self.config.read().unwrap().osd_visible;
@@ -826,7 +997,7 @@ impl eframe::App for HwForgeApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
                             RichText::new(format!(
-                                "{} tab(s)  •  Ctrl+T new tab  •  Ctrl+B sidebar  •  X closes to tray",
+                                "{} tab(s)  •  Ctrl+K search  •  Ctrl+T tab  •  Ctrl+B sidebar",
                                 self.tabs.len()
                             ))
                             .size(10.5)
@@ -889,6 +1060,26 @@ impl eframe::App for HwForgeApp {
                                     let badge_str = match tab {
                                         ActiveTab::Sensors => Some(snap.readings.len().to_string()),
                                         ActiveTab::Processes => Some(snap.top_processes.len().to_string()),
+                                        ActiveTab::Forensics if !self.forensics_engine.events.is_empty() => {
+                                            Some(self.forensics_engine.events.len().to_string())
+                                        }
+                                        ActiveTab::NetGuard => {
+                                            let wan_n = self
+                                                .net_guard_state
+                                                .engine
+                                                .connections
+                                                .iter()
+                                                .filter(|c| c.scope == "Public WAN")
+                                                .count();
+                                            if wan_n > 0 {
+                                                Some(wan_n.to_string())
+                                            } else {
+                                                None
+                                            }
+                                        }
+                                        ActiveTab::Automator if !self.automator_state.engine.rules.is_empty() => {
+                                            Some(self.automator_state.engine.rules.len().to_string())
+                                        }
                                         ActiveTab::Benchmarks if !self.bench_procs_state.bench.saved_runs.is_empty() => {
                                             Some(self.bench_procs_state.bench.saved_runs.len().to_string())
                                         }
@@ -1189,6 +1380,116 @@ impl eframe::App for HwForgeApp {
         // Unlimited Always-On-Top Floating OSD HUD
         osd::render_osd_viewport(ctx, &snap, &self.config);
 
+        // Global Command Palette & Instant Search (Ctrl+K)
+        if let Some(action) = render_command_palette(
+            ctx,
+            p,
+            &snap,
+            &self.wifi_state.engine,
+            &self.bluetooth_state.engine,
+            temp_unit,
+            &mut self.palette_state,
+        ) {
+            match action {
+                PaletteAction::Navigate(view, new_tab) => {
+                    if new_tab {
+                        self.create_new_tab(view);
+                    } else {
+                        self.navigate_current_tab(view);
+                    }
+                }
+                PaletteAction::SetSplit(layout) => self.set_split_layout(layout),
+                PaletteAction::ToggleSidebar => {
+                    let mut c = self.config.write().unwrap();
+                    c.sidebar_collapsed = !c.sidebar_collapsed;
+                    let _ = c.save();
+                }
+                PaletteAction::ToggleOsd => {
+                    let mut c = self.config.write().unwrap();
+                    c.osd_visible = !c.osd_visible;
+                    let _ = c.save();
+                }
+                PaletteAction::TogglePause => {
+                    let cur = self.controller.paused.load(Ordering::Relaxed);
+                    self.controller.paused.store(!cur, Ordering::Relaxed);
+                }
+                PaletteAction::ToggleTempUnit => {
+                    let mut c = self.config.write().unwrap();
+                    c.temp_unit = match c.temp_unit {
+                        TemperatureUnit::Celsius => TemperatureUnit::Fahrenheit,
+                        TemperatureUnit::Fahrenheit => TemperatureUnit::Celsius,
+                    };
+                    let _ = c.save();
+                }
+                PaletteAction::SetTheme(theme) => {
+                    let mut c = self.config.write().unwrap();
+                    c.theme = theme;
+                    let _ = c.save();
+                }
+                PaletteAction::CopyText(text, label) => {
+                    ctx.copy_text(text);
+                    self.toast_msg = Some((label, Instant::now() + Duration::from_secs(3)));
+                }
+                PaletteAction::ExportDossierMarkdown => {
+                    let ev_snap = self.event_crash_state.engine.state.read().unwrap().clone();
+                    let wifi_snap = self.wifi_state.engine.state.read().unwrap().clone();
+                    let latest_bench = self.bench_procs_state.bench.saved_runs.first();
+                    let md = generate_diagnostic_markdown(
+                        &self.inventory,
+                        &snap,
+                        &self.forensics_engine,
+                        &ev_snap,
+                        &wifi_snap,
+                        latest_bench,
+                        temp_unit,
+                    );
+                    ctx.copy_text(md);
+                    self.toast_msg = Some((
+                        "Copied Markdown Diagnostic Dossier".into(),
+                        Instant::now() + Duration::from_secs(3),
+                    ));
+                }
+                PaletteAction::ExportDossierHtml => {
+                    let ev_snap = self.event_crash_state.engine.state.read().unwrap().clone();
+                    let wifi_snap = self.wifi_state.engine.state.read().unwrap().clone();
+                    let latest_bench = self.bench_procs_state.bench.saved_runs.first();
+                    let md = generate_diagnostic_markdown(
+                        &self.inventory,
+                        &snap,
+                        &self.forensics_engine,
+                        &ev_snap,
+                        &wifi_snap,
+                        latest_bench,
+                        temp_unit,
+                    );
+                    if let Ok(path) = export_diagnostic_html(&md, &self.inventory.computer_name) {
+                        let _ = std::process::Command::new("cmd")
+                            .args(["/C", "start", "", &path.display().to_string()])
+                            .spawn();
+                        self.toast_msg = Some((
+                            "HTML Dossier saved to Desktop".into(),
+                            Instant::now() + Duration::from_secs(3),
+                        ));
+                    }
+                }
+                PaletteAction::RunFullBenchmark => {
+                    self.navigate_current_tab(ActiveTab::Benchmarks);
+                    if !self.bench_procs_state.bench.any_running() {
+                        self.bench_procs_state.bench.start_full_suite(
+                            &self.inventory,
+                            &snap,
+                            self.bench_procs_state.selected_drive.clone(),
+                            self.bench_procs_state.lan_target_ip.clone(),
+                        );
+                    }
+                }
+                PaletteAction::QuitApp => {
+                    self.force_quit = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+
         // Automated GPU framebuffer screenshot (--screenshot=<path.png>)
         if let Some(ref out_path) = self.screenshot_path.clone() {
             let cur_v = self.active_view();
@@ -1199,10 +1500,13 @@ impl eframe::App for HwForgeApp {
                     | ActiveTab::WifiAnalyzer
                     | ActiveTab::BluetoothScanner
                     | ActiveTab::Visualizer
+                    | ActiveTab::EventsCrash
+                    | ActiveTab::NetGuard
+                    | ActiveTab::SystemDrift
             ) {
                 5000
             } else {
-                2400
+                2600
             };
             if !self.screenshot_requested && self.started_at.elapsed() >= Duration::from_millis(wait_ms) {
                 self.screenshot_requested = true;

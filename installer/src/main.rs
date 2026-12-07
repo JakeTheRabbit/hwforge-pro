@@ -7,7 +7,7 @@ use std::process::Command;
 
 const PAYLOAD_EXE: &[u8] = include_bytes!("../../target/release/hwforge.exe");
 const PAYLOAD_ICO: &[u8] = include_bytes!("../../assets/hwforge.ico");
-const APP_VERSION: &str = "1.4.0";
+const APP_VERSION: &str = "2.0.0";
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 fn main() {

@@ -1,9 +1,15 @@
 pub mod alerts;
+pub mod automator;
 pub mod bench;
 pub mod bluetooth;
+pub mod dossier;
+pub mod drift;
+pub mod event_crash;
 pub mod flight_recorder;
+pub mod forensics;
 pub mod ipscan;
 pub mod logger;
+pub mod net_guard;
 pub mod remote;
 pub mod reports;
 pub mod rtss;

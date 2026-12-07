@@ -170,7 +170,7 @@ impl CliOptions {
     }
 
     pub fn help_text() -> &'static str {
-        r#"HWForge Pro 1.0.0 — Hardware Diagnostics, Real-Time Telemetry & Pro Sensor Suite (Rust)
+        r#"HWForge Pro 2.0.0 — Hardware Diagnostics, Real-Time Telemetry & Pro Sensor Suite (Rust)
 
 USAGE:
   hwforge [OPTIONS]
