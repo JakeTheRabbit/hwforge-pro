@@ -3,6 +3,22 @@ use crate::pro::wifi::{
     WifiBand, WifiNetwork,
 };
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
+use crate::ui::table_kit::{
+    render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
+};
+
+const WIFI_COLS: &[TableColDef] = &[
+    TableColDef::new("SSID", 150.0, false, false),
+    TableColDef::new("Signal", 108.0, true, true),
+    TableColDef::new("Ch / Width", 142.0, true, true),
+    TableColDef::new("Standard", 86.0, false, true),
+    TableColDef::new("Security / PMF", 168.0, false, false),
+    TableColDef::new("BSS Load", 88.0, true, true),
+    TableColDef::new("Max PHY", 78.0, true, true),
+    TableColDef::new("Roaming", 70.0, false, true),
+    TableColDef::new("BSSID", 132.0, false, true),
+    TableColDef::new("Vendor / Model", 165.0, false, false),
+];
 use egui::{Color32, Pos2, Rect, RichText, Stroke, Vec2};
 use egui_plot::{Legend, Line, Plot, PlotPoints};
 use std::collections::BTreeMap;
@@ -24,6 +40,7 @@ pub enum WifiBandFilter {
     Band6,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WifiSortCol {
     Rssi,
@@ -42,6 +59,7 @@ pub enum WifiSummaryGroup {
     Security,
 }
 
+#[allow(dead_code)]
 pub struct WifiUiState {
     pub engine: WifiAnalyzerEngine,
     pub initialized: bool,
@@ -55,6 +73,7 @@ pub struct WifiUiState {
     pub selected_bssid: Option<String>,
     pub summary_group: WifiSummaryGroup,
     pub export_status: Option<(String, Instant)>,
+    pub table: ResizableTableState,
 }
 
 impl Default for WifiUiState {
@@ -72,6 +91,7 @@ impl Default for WifiUiState {
             selected_bssid: None,
             summary_group: WifiSummaryGroup::Channel,
             export_status: None,
+            table: ResizableTableState::new(WIFI_COLS, 1, true),
         }
     }
 }
@@ -288,14 +308,9 @@ fn render_networks_and_spectrum(
 
     ui.add_space(8.0);
 
-    // ─── Filter & Sort Bar ────────────────────────────────────────────────────
+    // ─── Band Filter Pills ────────────────────────────────────────────────────
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Filter:").size(11.5).color(p.on_surface_variant));
-        ui.add(
-            egui::TextEdit::singleline(&mut st.search)
-                .hint_text("SSID, BSSID, vendor, channel, security...")
-                .desired_width(210.0),
-        );
+        ui.label(RichText::new("Band:").size(11.5).color(p.on_surface_variant));
         for (bf, lbl) in [
             (WifiBandFilter::All, "All Bands"),
             (WifiBandFilter::Band24, "2.4 GHz"),
@@ -306,26 +321,11 @@ fn render_networks_and_spectrum(
                 st.band_filter = bf;
             }
         }
-        ui.separator();
-        ui.label(RichText::new("Sort:").size(11.5).color(p.on_surface_variant));
-        for (sc, lbl) in [
-            (WifiSortCol::Rssi, "RSSI"),
-            (WifiSortCol::Ssid, "SSID"),
-            (WifiSortCol::Channel, "Ch"),
-            (WifiSortCol::Width, "Width"),
-            (WifiSortCol::Util, "Util%"),
-            (WifiSortCol::Security, "Sec"),
-        ] {
-            if ui.selectable_label(st.sort_col == sc, lbl).clicked() {
-                st.sort_col = sc;
-            }
-        }
     });
 
-    ui.add_space(6.0);
+    ui.add_space(4.0);
 
-    let q = st.search.trim().to_lowercase();
-    let mut filtered: Vec<&WifiNetwork> = networks
+    let band_filtered: Vec<&WifiNetwork> = networks
         .iter()
         .filter(|n| match st.band_filter {
             WifiBandFilter::All => true,
@@ -333,167 +333,102 @@ fn render_networks_and_spectrum(
             WifiBandFilter::Band5 => n.band == WifiBand::Band5Ghz,
             WifiBandFilter::Band6 => n.band == WifiBand::Band6Ghz,
         })
-        .filter(|n| {
-            q.is_empty()
-                || n.ssid.to_lowercase().contains(&q)
-                || n.bssid.to_lowercase().contains(&q)
-                || n.vendor.to_lowercase().contains(&q)
-                || n.security.to_lowercase().contains(&q)
-                || n.channel.to_string().contains(&q)
-                || n.generation.to_lowercase().contains(&q)
+        .collect();
+
+    let rows: Vec<TableRowData> = band_filtered
+        .iter()
+        .map(|ap| {
+            let ssid_text = if ap.is_connected {
+                format!("* {}", ap.ssid)
+            } else {
+                ap.ssid.clone()
+            };
+            let ssid_col = if ap.is_connected {
+                p.success
+            } else if ap.hidden {
+                p.on_surface_variant
+            } else {
+                p.on_surface
+            };
+            let sec_col = if ap.security.contains("WPA3") {
+                p.success
+            } else if ap.security == "Open" || ap.security.contains("WEP") {
+                p.error
+            } else {
+                p.on_surface
+            };
+            let sec_lbl = if ap.wps_enabled {
+                format!("{} [WPS]", ap.security)
+            } else if ap.pmf != "None" {
+                format!("{} [PMF:{}]", ap.security, &ap.pmf[..3])
+            } else {
+                ap.security.clone()
+            };
+            let load_lbl = match (ap.bss_clients, ap.channel_utilization_pct) {
+                (Some(c), Some(u)) => format!("{c} sta / {u}%"),
+                _ => "—".to_string(),
+            };
+            let load_col = match ap.channel_utilization_pct {
+                Some(u) if u >= 65 => p.error,
+                Some(u) if u >= 35 => p.warning,
+                Some(_) => p.success,
+                None => p.on_surface_variant,
+            };
+            let vm = if ap.router_model.is_empty() {
+                ap.vendor.clone()
+            } else {
+                format!("{} ({})", ap.vendor, ap.router_model)
+            };
+
+            TableRowData {
+                key: ap.bssid.clone(),
+                cells: vec![
+                    CellVal::text(ssid_text).color(ssid_col).bold(),
+                    CellVal::num(
+                        format!("{} dBm ({}%)", ap.rssi_dbm, ap.signal_quality),
+                        ap.rssi_dbm as f64,
+                    )
+                    .color(rssi_color(ap.rssi_dbm, p)),
+                    CellVal::num(
+                        format!("{} Ch {} ({}MHz)", ap.band.label(), ap.channel, ap.channel_width_mhz),
+                        ap.freq_mhz as f64,
+                    ),
+                    CellVal::text(format!("{} ({}x{})", ap.phy_short, ap.streams, ap.streams))
+                        .color(p.tertiary),
+                    CellVal::text(sec_lbl).color(sec_col),
+                    CellVal::num(load_lbl, ap.channel_utilization_pct.unwrap_or(0) as f64)
+                        .color(load_col),
+                    CellVal::num(format!("{:.0} Mbps", ap.max_rate_mbps), ap.max_rate_mbps as f64)
+                        .color(p.on_surface_variant),
+                    CellVal::text(&ap.roaming_flags).color(p.on_surface_variant),
+                    CellVal::text(&ap.bssid).color(p.on_surface_variant),
+                    CellVal::text(vm),
+                ],
+            }
         })
         .collect();
 
-    filtered.sort_by(|a, b| match st.sort_col {
-        WifiSortCol::Rssi => b.rssi_dbm.cmp(&a.rssi_dbm),
-        WifiSortCol::Ssid => a.ssid.to_lowercase().cmp(&b.ssid.to_lowercase()),
-        WifiSortCol::Channel => a.freq_mhz.cmp(&b.freq_mhz),
-        WifiSortCol::Width => b.channel_width_mhz.cmp(&a.channel_width_mhz),
-        WifiSortCol::Security => a.security.cmp(&b.security),
-        WifiSortCol::Util => b
-            .channel_utilization_pct
-            .unwrap_or(0)
-            .cmp(&a.channel_utilization_pct.unwrap_or(0)),
-    });
-
-    // ─── Access Point Table ───────────────────────────────────────────────────
-    let table_h = if st.selected_bssid.is_some() { 200.0 } else { 320.0 };
+    // ─── Resizable, Multi-Filterable, Copy-Friendly Access Point Table ────────
+    let table_h = if st.selected_bssid.is_some() { 195.0 } else { 310.0 };
     m3_card(ui, p, "", |ui| {
-        egui::ScrollArea::both()
-            .id_salt("wifi_ap_table")
-            .max_height(table_h)
-            .show(ui, |ui| {
-                egui::Grid::new("wifi_ap_grid")
-                    .striped(true)
-                    .spacing([12.0, 4.0])
-                    .show(ui, |ui| {
-                        for h in [
-                            "SSID",
-                            "Signal",
-                            "Ch / Width",
-                            "Standard",
-                            "Security / PMF",
-                            "BSS Load",
-                            "Max PHY",
-                            "Roaming",
-                            "BSSID",
-                            "Vendor / Model",
-                        ] {
-                            ui.label(RichText::new(h).size(11.0).strong().color(p.on_surface_variant));
-                        }
-                        ui.end_row();
-
-                        for ap in &filtered {
-                            let is_sel = st.selected_bssid.as_deref() == Some(ap.bssid.as_str());
-                            let ssid_text = if ap.is_connected {
-                                format!("* {}", ap.ssid)
-                            } else {
-                                ap.ssid.clone()
-                            };
-                            let ssid_col = if ap.is_connected {
-                                p.success
-                            } else if ap.hidden {
-                                p.on_surface_variant
-                            } else {
-                                p.on_surface
-                            };
-                            if ui
-                                .selectable_label(
-                                    is_sel,
-                                    RichText::new(ssid_text).size(11.5).strong().color(ssid_col),
-                                )
-                                .clicked()
-                            {
-                                st.selected_bssid = if is_sel { None } else { Some(ap.bssid.clone()) };
-                                st.spectrum_band = ap.band;
-                            }
-
-                            let sig_col = rssi_color(ap.rssi_dbm, p);
-                            ui.label(
-                                RichText::new(format!("{} dBm ({}%)", ap.rssi_dbm, ap.signal_quality))
-                                    .size(11.5)
-                                    .monospace()
-                                    .color(sig_col),
-                            );
-
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} Ch {} ({}MHz)",
-                                    ap.band.label(),
-                                    ap.channel,
-                                    ap.channel_width_mhz
-                                ))
-                                .size(11.0)
-                                .monospace()
-                                .color(p.on_surface),
-                            );
-
-                            ui.label(
-                                RichText::new(format!("{} ({}x{})", ap.phy_short, ap.streams, ap.streams))
-                                    .size(11.0)
-                                    .color(p.primary),
-                            );
-
-                            let sec_col = if ap.security.contains("WPA3") {
-                                p.success
-                            } else if ap.security == "Open" || ap.security.contains("WEP") {
-                                p.error
-                            } else {
-                                p.on_surface
-                            };
-                            let sec_lbl = if ap.wps_enabled {
-                                format!("{} [WPS]", ap.security)
-                            } else if ap.pmf != "None" {
-                                format!("{} [PMF:{}]", ap.security, &ap.pmf[..3])
-                            } else {
-                                ap.security.clone()
-                            };
-                            ui.label(RichText::new(sec_lbl).size(11.0).color(sec_col));
-
-                            let load_lbl = match (ap.bss_clients, ap.channel_utilization_pct) {
-                                (Some(c), Some(u)) => format!("{c} sta / {u}%"),
-                                _ => "—".to_string(),
-                            };
-                            let load_col = match ap.channel_utilization_pct {
-                                Some(u) if u >= 65 => p.error,
-                                Some(u) if u >= 35 => p.warning,
-                                Some(_) => p.success,
-                                None => p.on_surface_variant,
-                            };
-                            ui.label(RichText::new(load_lbl).size(11.0).monospace().color(load_col));
-
-                            ui.label(
-                                RichText::new(format!("{:.0} Mbps", ap.max_rate_mbps))
-                                    .size(11.0)
-                                    .monospace()
-                                    .color(p.on_surface_variant),
-                            );
-
-                            ui.label(
-                                RichText::new(&ap.roaming_flags)
-                                    .size(11.0)
-                                    .monospace()
-                                    .color(p.on_surface_variant),
-                            );
-
-                            ui.label(
-                                RichText::new(&ap.bssid)
-                                    .size(11.0)
-                                    .monospace()
-                                    .color(p.on_surface_variant),
-                            );
-
-                            let vm = if ap.router_model.is_empty() {
-                                ap.vendor.clone()
-                            } else {
-                                format!("{} ({})", ap.vendor, ap.router_model)
-                            };
-                            ui.label(RichText::new(vm).size(11.0).color(p.on_surface));
-
-                            ui.end_row();
-                        }
-                    });
-            });
+        if let Some(bssid) = render_resizable_table(
+            ui,
+            "wifi_ap_resizable",
+            p,
+            WIFI_COLS,
+            &rows,
+            &mut st.table,
+            table_h,
+        ) {
+            if st.selected_bssid.as_deref() == Some(bssid.as_str()) {
+                st.selected_bssid = None;
+            } else {
+                if let Some(ap) = networks.iter().find(|n| n.bssid == bssid) {
+                    st.spectrum_band = ap.band;
+                }
+                st.selected_bssid = Some(bssid);
+            }
+        }
     });
 
     // ─── Lower Detail Pane: 802.11 Information Elements (IE) Dissector ────────

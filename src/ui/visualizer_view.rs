@@ -1,625 +1,701 @@
 use crate::model::{SystemInventory, TelemetrySnapshot, TemperatureUnit};
 use crate::pro::bench::{BenchStressState, SavedBenchmarkRun};
-use crate::pro::bluetooth::{BluetoothScannerEngine, BtProtocol};
+use crate::pro::bluetooth::BluetoothScannerEngine;
 use crate::pro::flight_recorder::FlightRecorder;
-use crate::pro::wifi::{WifiAnalyzerEngine, WifiBand};
-use crate::ui::m3::{m3_card, m3_chip, m3_linear_progress, M3Palette};
+use crate::pro::wifi::WifiAnalyzerEngine;
+use crate::ui::m3::{m3_card, m3_chip, M3Palette};
 use egui::{Color32, Pos2, RichText, Stroke, Ui, Vec2};
-use egui_plot::{Bar, BarChart, Legend, Line, Plot, PlotPoints};
-use std::collections::BTreeMap;
+use egui_plot::{Bar, BarChart, HLine, Legend, Line, Plot, PlotPoints, Points};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VizSubView {
-    AllInOne,
-    ProcessesAndNet,
-    WirelessAndStorage,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartKind {
+    Line,
+    Area,
+    BarSnapshot,
+    ScatterXY,
     BenchmarkRadar,
 }
 
+impl ChartKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            ChartKind::Line => "Line (Time-Series)",
+            ChartKind::Area => "Area (Filled)",
+            ChartKind::BarSnapshot => "Bar (Live Compare)",
+            ChartKind::ScatterXY => "Scatter (X vs Y)",
+            ChartKind::BenchmarkRadar => "9-Axis Bench Radar",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeWindow {
+    Sec30,
+    Min2,
+    Min10,
+    All,
+}
+
+impl TimeWindow {
+    pub fn label(self) -> &'static str {
+        match self {
+            TimeWindow::Sec30 => "30s",
+            TimeWindow::Min2 => "2m",
+            TimeWindow::Min10 => "10m",
+            TimeWindow::All => "All",
+        }
+    }
+
+    pub fn max_points(self) -> usize {
+        match self {
+            TimeWindow::Sec30 => 30,
+            TimeWindow::Min2 => 120,
+            TimeWindow::Min10 => 600,
+            TimeWindow::All => 3600,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomChartConfig {
+    pub id: String,
+    pub title: String,
+    pub kind: ChartKind,
+    pub sensor_ids: Vec<String>,
+    pub window: TimeWindow,
+    pub threshold: Option<f64>,
+    pub threshold_label: String,
+    pub height_px: f32,
+}
+
 pub struct VisualizerUiState {
-    pub sub_view: VizSubView,
+    pub charts: Vec<CustomChartConfig>,
+    pub two_column_layout: bool,
+    pub editing_chart_id: Option<String>,
+    pub sensor_picker_search: String,
+    pub threshold_input: String,
     pub selected_baseline_idx: usize,
+    pub toast: Option<(String, Instant)>,
+    pub loaded: bool,
 }
 
 impl Default for VisualizerUiState {
     fn default() -> Self {
         Self {
-            sub_view: VizSubView::AllInOne,
+            charts: Vec::new(),
+            two_column_layout: true,
+            editing_chart_id: None,
+            sensor_picker_search: String::new(),
+            threshold_input: String::new(),
             selected_baseline_idx: 0,
+            toast: None,
+            loaded: false,
         }
     }
 }
+
+fn graphs_store_path() -> PathBuf {
+    let base = std::env::var("APPDATA")
+        .or_else(|_| std::env::var("LOCALAPPDATA"))
+        .unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(base).join("HWForge").join("graphs.json")
+}
+
+fn load_saved_charts() -> Option<Vec<CustomChartConfig>> {
+    let txt = std::fs::read_to_string(graphs_store_path()).ok()?;
+    let charts: Vec<CustomChartConfig> = serde_json::from_str(&txt).ok()?;
+    if charts.is_empty() { None } else { Some(charts) }
+}
+
+fn persist_charts(charts: &[CustomChartConfig]) {
+    let path = graphs_store_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(charts) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+fn default_starter_charts(snap: &TelemetrySnapshot) -> Vec<CustomChartConfig> {
+    let has = |id: &str| snap.readings.contains_key(id);
+    let mut thermals = Vec::new();
+    if has("gpu0_temp") { thermals.push("gpu0_temp".to_string()); }
+    if has("gpu0_power") { thermals.push("gpu0_power".to_string()); }
+    for id in snap.readings.keys() {
+        if id.contains("nvme") && id.contains("temp") && thermals.len() < 4 {
+            thermals.push(id.clone());
+        }
+    }
+    if thermals.is_empty() {
+        thermals.push("cpu_total_util".to_string());
+    }
+
+    let mut compute = vec!["cpu_total_util".to_string(), "mem_load".to_string()];
+    if has("gpu0_util") { compute.push("gpu0_util".to_string()); }
+
+    let mut core_ids: Vec<String> = (0..12)
+        .map(|i| format!("cpu_t{i}_util"))
+        .filter(|id| has(id))
+        .collect();
+    if core_ids.is_empty() {
+        core_ids.push("cpu_total_util".to_string());
+    }
+
+    let mut scatter = Vec::new();
+    if has("gpu0_power") && has("gpu0_temp") {
+        scatter.push("gpu0_power".to_string());
+        scatter.push("gpu0_temp".to_string());
+    } else {
+        scatter.push("cpu_total_util".to_string());
+        scatter.push("mem_load".to_string());
+    }
+
+    vec![
+        CustomChartConfig {
+            id: "chart_thermals".into(),
+            title: "Thermals & Board Power".into(),
+            kind: ChartKind::Area,
+            sensor_ids: thermals,
+            window: TimeWindow::Min2,
+            threshold: Some(85.0),
+            threshold_label: "85C Thermal Limit".into(),
+            height_px: 225.0,
+        },
+        CustomChartConfig {
+            id: "chart_compute".into(),
+            title: "CPU, GPU & Memory Load (%)".into(),
+            kind: ChartKind::Line,
+            sensor_ids: compute,
+            window: TimeWindow::Min2,
+            threshold: Some(90.0),
+            threshold_label: "90% Saturation".into(),
+            height_px: 225.0,
+        },
+        CustomChartConfig {
+            id: "chart_cores".into(),
+            title: "Per-Thread Live Utilization Snapshot".into(),
+            kind: ChartKind::BarSnapshot,
+            sensor_ids: core_ids,
+            window: TimeWindow::Sec30,
+            threshold: None,
+            threshold_label: String::new(),
+            height_px: 215.0,
+        },
+        CustomChartConfig {
+            id: "chart_scatter".into(),
+            title: "Correlation Scatter (X vs Y)".into(),
+            kind: ChartKind::ScatterXY,
+            sensor_ids: scatter,
+            window: TimeWindow::Min10,
+            threshold: None,
+            threshold_label: String::new(),
+            height_px: 215.0,
+        },
+    ]
+}
+
+const SERIES_PALETTE: [Color32; 8] = [
+    Color32::from_rgb(56, 189, 248),  // sky-400
+    Color32::from_rgb(52, 211, 153),  // emerald-400
+    Color32::from_rgb(251, 191, 36),  // amber-400
+    Color32::from_rgb(244, 114, 182), // pink-400
+    Color32::from_rgb(167, 139, 250), // violet-400
+    Color32::from_rgb(251, 146, 60),  // orange-400
+    Color32::from_rgb(45, 212, 191),  // teal-400
+    Color32::from_rgb(248, 113, 113), // red-400
+];
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_visualizer(
     ui: &mut Ui,
     inv: &SystemInventory,
     snap: &TelemetrySnapshot,
-    flight_recorder: &Arc<RwLock<FlightRecorder>>,
-    wifi: &WifiAnalyzerEngine,
-    bluetooth: &BluetoothScannerEngine,
+    _flight_recorder: &Arc<RwLock<FlightRecorder>>,
+    _wifi: &WifiAnalyzerEngine,
+    _bluetooth: &BluetoothScannerEngine,
     bench: &BenchStressState,
     temp_unit: TemperatureUnit,
     p: M3Palette,
     st: &mut VisualizerUiState,
 ) {
-    // ─── Top Visualizer Control Card ──────────────────────────────────────────
+    if !st.loaded {
+        st.loaded = true;
+        st.charts = load_saved_charts().unwrap_or_else(|| default_starter_charts(snap));
+    }
+
+    // ─── Top Graph Builder Studio Bar ─────────────────────────────────────────
     m3_card(ui, p, "", |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new("MISSION CONTROL VISUALIZER & UNIFIED GRAPHICS STUDIO")
+                RichText::new("INTERACTIVE GRAPH BUILDER & TELEMETRY DASHBOARD STUDIO")
                     .size(11.0)
                     .strong()
                     .color(p.on_surface_variant),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let frames = flight_recorder.read().unwrap().frames.len();
                 m3_chip(
                     ui,
-                    &format!(
-                        "{} Sensors • {} Procs • {} Flight Frames • {} Saved Benches",
-                        snap.readings.len(),
-                        snap.top_processes.len(),
-                        frames,
-                        bench.saved_runs.len()
-                    ),
+                    &format!("{} Charts • {} Live Sensors Available", st.charts.len(), snap.readings.len()),
                     p.surface_container_high,
                     p.on_surface_variant,
                 );
+                if let Some((ref msg, ts)) = st.toast {
+                    if ts.elapsed() < Duration::from_secs(4) {
+                        ui.label(RichText::new(msg).size(11.0).strong().color(p.success));
+                    }
+                }
             });
         });
         ui.add_space(6.0);
 
         ui.horizontal_wrapped(|ui| {
-            for (sv, lbl) in [
-                (VizSubView::AllInOne, "All-In-One Telemetry"),
-                (VizSubView::ProcessesAndNet, "Processes & Network"),
-                (VizSubView::WirelessAndStorage, "Wireless, BLE & Storage"),
-                (VizSubView::BenchmarkRadar, "Benchmark Radar & Trends"),
-            ] {
-                let active = st.sub_view == sv;
-                let btn = egui::Button::new(
-                    RichText::new(lbl)
-                        .size(12.0)
-                        .strong()
-                        .color(if active { p.on_primary } else { p.on_surface_variant }),
-                )
-                .fill(if active { p.primary } else { p.surface_container_high });
-                if ui.add(btn).clicked() {
-                    st.sub_view = sv;
-                }
+            let new_btn = egui::Button::new(
+                RichText::new("+ New Custom Graph").strong().color(p.on_primary),
+            )
+            .fill(p.primary);
+            if ui.add(new_btn).clicked() {
+                let id = format!("chart_{}", std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0));
+                let default_s = snap.readings.keys().take(2).cloned().collect();
+                st.charts.insert(
+                    0,
+                    CustomChartConfig {
+                        id: id.clone(),
+                        title: format!("Custom Graph #{}", st.charts.len() + 1),
+                        kind: ChartKind::Line,
+                        sensor_ids: default_s,
+                        window: TimeWindow::Min2,
+                        threshold: None,
+                        threshold_label: String::new(),
+                        height_px: 230.0,
+                    },
+                );
+                st.editing_chart_id = Some(id);
+                st.threshold_input.clear();
+                persist_charts(&st.charts);
+            }
+
+            if ui.button("+ Bench Radar").clicked() {
+                let id = format!("radar_{}", st.charts.len() + 1);
+                st.charts.push(CustomChartConfig {
+                    id,
+                    title: "9-Domain Benchmark Performance Radar".into(),
+                    kind: ChartKind::BenchmarkRadar,
+                    sensor_ids: Vec::new(),
+                    window: TimeWindow::All,
+                    threshold: None,
+                    threshold_label: String::new(),
+                    height_px: 270.0,
+                });
+                persist_charts(&st.charts);
+            }
+
+            if ui.button("Reset Presets").on_hover_text("Restore default high-signal telemetry graphs").clicked() {
+                st.charts = default_starter_charts(snap);
+                st.editing_chart_id = None;
+                persist_charts(&st.charts);
+            }
+
+            ui.separator();
+            ui.label(RichText::new("Layout:").size(11.0).color(p.on_surface_variant));
+            if ui.selectable_label(!st.two_column_layout, "1 Column (Wide)").clicked() {
+                st.two_column_layout = false;
+            }
+            if ui.selectable_label(st.two_column_layout, "2 Columns (Grid)").clicked() {
+                st.two_column_layout = true;
             }
         });
     });
 
     ui.add_space(8.0);
 
-    match st.sub_view {
-        VizSubView::AllInOne => render_all_in_one(ui, inv, snap, flight_recorder, temp_unit, p),
-        VizSubView::ProcessesAndNet => render_procs_and_net(ui, snap, p),
-        VizSubView::WirelessAndStorage => render_wireless_and_storage(ui, inv, wifi, bluetooth, p),
-        VizSubView::BenchmarkRadar => render_benchmark_radar(ui, inv, bench, p, st),
+    // ─── Optional Inline Chart Editor Drawer ──────────────────────────────────
+    if let Some(edit_id) = st.editing_chart_id.clone() {
+        if let Some(chart_idx) = st.charts.iter().position(|c| c.id == edit_id) {
+            let mut close_editor = false;
+            let mut changed = false;
+            m3_card(ui, p, "GRAPH BUILDER INSPECTOR — PICK ANY METRICS, CHART TYPE & THRESHOLD", |ui| {
+                let chart = &mut st.charts[chart_idx];
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Title:").size(11.5).color(p.on_surface_variant));
+                    if ui.add(egui::TextEdit::singleline(&mut chart.title).desired_width(210.0)).changed() {
+                        changed = true;
+                    }
+
+                    ui.label(RichText::new("Type:").size(11.5).color(p.on_surface_variant));
+                    let old_k = chart.kind;
+                    egui::ComboBox::from_id_salt("gb_kind_cb")
+                        .selected_text(chart.kind.label())
+                        .width(150.0)
+                        .show_ui(ui, |ui| {
+                            for k in [
+                                ChartKind::Line,
+                                ChartKind::Area,
+                                ChartKind::BarSnapshot,
+                                ChartKind::ScatterXY,
+                                ChartKind::BenchmarkRadar,
+                            ] {
+                                ui.selectable_value(&mut chart.kind, k, k.label());
+                            }
+                        });
+                    if chart.kind != old_k { changed = true; }
+
+                    ui.label(RichText::new("Window:").size(11.5).color(p.on_surface_variant));
+                    for w in [TimeWindow::Sec30, TimeWindow::Min2, TimeWindow::Min10, TimeWindow::All] {
+                        if ui.selectable_label(chart.window == w, w.label()).clicked() {
+                            chart.window = w;
+                            changed = true;
+                        }
+                    }
+
+                    ui.label(RichText::new("Threshold:").size(11.5).color(p.on_surface_variant));
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut st.threshold_input)
+                                .hint_text("e.g. 85")
+                                .desired_width(58.0),
+                        )
+                        .changed()
+                    {
+                        chart.threshold = st.threshold_input.trim().parse::<f64>().ok();
+                        if let Some(v) = chart.threshold {
+                            chart.threshold_label = format!("Limit {v:.0}");
+                        }
+                        changed = true;
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let done_btn = egui::Button::new(RichText::new("Done Editing").strong().color(p.on_primary)).fill(p.primary);
+                        if ui.add(done_btn).clicked() {
+                            close_editor = true;
+                        }
+                    });
+                });
+
+                if chart.kind != ChartKind::BenchmarkRadar {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Select Metrics (click to toggle):").size(11.0).strong().color(p.on_surface_variant));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut st.sensor_picker_search)
+                                .hint_text("Search 100+ sensors (gpu, cpu, nvme, ram, net, disk)...")
+                                .desired_width(260.0),
+                        );
+                        if ui.small_button("Clear Series").clicked() {
+                            chart.sensor_ids.clear();
+                            changed = true;
+                        }
+                        if chart.kind == ChartKind::ScatterXY {
+                            ui.label(RichText::new("(Pick 2 metrics: 1st = X axis, 2nd = Y axis)").size(10.5).color(p.warning));
+                        }
+                    });
+                    ui.add_space(4.0);
+
+                    let q = st.sensor_picker_search.trim().to_lowercase();
+                    let mut all_sensors: Vec<(&String, &crate::model::SensorReading)> =
+                        snap.readings.iter().collect();
+                    all_sensors.sort_by(|a, b| a.1.group_name.cmp(&b.1.group_name).then_with(|| a.1.label.cmp(&b.1.label)));
+
+                    egui::ScrollArea::vertical()
+                        .id_salt("gb_sensor_picker")
+                        .max_height(135.0)
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                for (sid, r) in all_sensors {
+                                    if !q.is_empty()
+                                        && !sid.to_lowercase().contains(&q)
+                                        && !r.label.to_lowercase().contains(&q)
+                                        && !r.group_name.to_lowercase().contains(&q)
+                                    {
+                                        continue;
+                                    }
+                                    let is_on = chart.sensor_ids.contains(sid);
+                                    let lbl = format!("{} ({})", r.label, r.unit);
+                                    if ui.selectable_label(is_on, RichText::new(lbl).size(10.5)).clicked() {
+                                        if is_on {
+                                            chart.sensor_ids.retain(|x| x != sid);
+                                        } else {
+                                            chart.sensor_ids.push(sid.clone());
+                                        }
+                                        changed = true;
+                                    }
+                                }
+                            });
+                        });
+                }
+            });
+            if changed {
+                persist_charts(&st.charts);
+            }
+            if close_editor {
+                st.editing_chart_id = None;
+            }
+            ui.add_space(8.0);
+        }
+    }
+
+    // ─── Render User's Built Charts (Auto-Responsive to Split Pane Width!) ────
+    let use_two_cols = st.two_column_layout && ui.available_width() >= 760.0;
+    let mut action_edit: Option<String> = None;
+    let mut action_delete: Option<String> = None;
+    let mut action_dup: Option<usize> = None;
+    let mut action_copy: Option<(String, String)> = None;
+
+    let chart_count = st.charts.len();
+    egui::ScrollArea::vertical()
+        .id_salt("gb_canvas_scroll")
+        .show(ui, |ui| {
+            if use_two_cols {
+                let mut i = 0;
+                while i < chart_count {
+                    ui.columns(2, |cols| {
+                        render_single_chart_card(
+                            &mut cols[0],
+                            &st.charts[i],
+                            i,
+                            inv,
+                            snap,
+                            bench,
+                            temp_unit,
+                            p,
+                            &mut st.selected_baseline_idx,
+                            &mut action_edit,
+                            &mut action_delete,
+                            &mut action_dup,
+                            &mut action_copy,
+                        );
+                        if i + 1 < chart_count {
+                            render_single_chart_card(
+                                &mut cols[1],
+                                &st.charts[i + 1],
+                                i + 1,
+                                inv,
+                                snap,
+                                bench,
+                                temp_unit,
+                                p,
+                                &mut st.selected_baseline_idx,
+                                &mut action_edit,
+                                &mut action_delete,
+                                &mut action_dup,
+                                &mut action_copy,
+                            );
+                        }
+                    });
+                    ui.add_space(8.0);
+                    i += 2;
+                }
+            } else {
+                for i in 0..chart_count {
+                    render_single_chart_card(
+                        ui,
+                        &st.charts[i],
+                        i,
+                        inv,
+                        snap,
+                        bench,
+                        temp_unit,
+                        p,
+                        &mut st.selected_baseline_idx,
+                        &mut action_edit,
+                        &mut action_delete,
+                        &mut action_dup,
+                        &mut action_copy,
+                    );
+                    ui.add_space(8.0);
+                }
+            }
+        });
+
+    if let Some(id) = action_edit {
+        if let Some(c) = st.charts.iter().find(|x| x.id == id) {
+            st.threshold_input = c.threshold.map(|v| format!("{v}")).unwrap_or_default();
+        }
+        st.editing_chart_id = Some(id);
+    }
+    if let Some(idx) = action_dup {
+        if let Some(mut clone) = st.charts.get(idx).cloned() {
+            clone.id = format!("chart_dup_{}", std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0));
+            clone.title = format!("{} (Copy)", clone.title);
+            st.charts.insert(idx + 1, clone);
+            persist_charts(&st.charts);
+        }
+    }
+    if let Some(id) = action_delete {
+        st.charts.retain(|c| c.id != id);
+        if st.editing_chart_id.as_deref() == Some(id.as_str()) {
+            st.editing_chart_id = None;
+        }
+        persist_charts(&st.charts);
+    }
+    if let Some((txt, lbl)) = action_copy {
+        ui.ctx().copy_text(txt);
+        st.toast = Some((format!("Copied {lbl}"), Instant::now()));
     }
 }
 
-fn render_all_in_one(
+#[allow(clippy::too_many_arguments)]
+fn render_single_chart_card(
     ui: &mut Ui,
+    chart: &CustomChartConfig,
+    idx: usize,
     inv: &SystemInventory,
     snap: &TelemetrySnapshot,
-    flight_recorder: &Arc<RwLock<FlightRecorder>>,
+    bench: &BenchStressState,
     temp_unit: TemperatureUnit,
     p: M3Palette,
+    selected_baseline_idx: &mut usize,
+    action_edit: &mut Option<String>,
+    action_delete: &mut Option<String>,
+    action_dup: &mut Option<usize>,
+    action_copy: &mut Option<(String, String)>,
 ) {
-    let fr = flight_recorder.read().unwrap();
-    let cpu_pts: Vec<[f64; 2]> = fr
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, f)| [i as f64, f.cpu_util_pct])
-        .collect();
-    let gpu_pts: Vec<[f64; 2]> = fr
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, f)| [i as f64, f.gpu_util_pct.unwrap_or(0.0)])
-        .collect();
-    let ram_pts: Vec<[f64; 2]> = fr
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, f)| [i as f64, f.mem_load_pct])
-        .collect();
-    let temp_pts: Vec<[f64; 2]> = fr
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, f)| [i as f64, temp_unit.convert(f.gpu_temp_c.unwrap_or(0.0))])
-        .collect();
-    let power_pts: Vec<[f64; 2]> = fr
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, f)| [i as f64, f.gpu_power_w.unwrap_or(0.0)])
-        .collect();
-    let net_pts: Vec<[f64; 2]> = fr
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, f)| [i as f64, f.net_rx_kbps + f.net_tx_kbps])
-        .collect();
-    let disk_pts: Vec<[f64; 2]> = fr
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, f)| [i as f64, (f.disk_read_mbs + f.disk_write_mbs) * 1024.0])
-        .collect();
-    drop(fr);
-
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        // Row 1: Compute & Thermal Timeline + Per-Core Activity Bar Chart
-        ui.columns(2, |cols| {
-            m3_card(&mut cols[0], p, "COMPUTE, MEMORY & THERMAL TIMELINE", |ui| {
-                Plot::new("viz_compute_timeline")
-                    .height(220.0)
-                    .legend(Legend::default())
-                    .include_y(0.0)
-                    .include_y(100.0)
-                    .show(ui, |plot_ui| {
-                        plot_ui.line(
-                            Line::new(PlotPoints::from(cpu_pts))
-                                .name("CPU Load %")
-                                .color(Color32::from_rgb(56, 189, 248))
-                                .width(2.0_f32),
-                        );
-                        plot_ui.line(
-                            Line::new(PlotPoints::from(gpu_pts))
-                                .name("GPU Load %")
-                                .color(Color32::from_rgb(52, 211, 153))
-                                .width(2.0_f32),
-                        );
-                        plot_ui.line(
-                            Line::new(PlotPoints::from(ram_pts))
-                                .name("RAM Used %")
-                                .color(Color32::from_rgb(167, 139, 250))
-                                .width(1.8_f32),
-                        );
-                        plot_ui.line(
-                            Line::new(PlotPoints::from(temp_pts))
-                                .name(format!("GPU Temp ({})", temp_unit.symbol()))
-                                .color(Color32::from_rgb(251, 191, 36))
-                                .width(1.8_f32),
-                        );
-                    });
-            });
-
-            m3_card(&mut cols[1], p, "PER-THREAD CPU LOAD (P-CORE VS E-CORE)", |ui| {
-                let n = inv.cpu.logical_processors.min(32);
-                let mut p_bars = Vec::new();
-                let mut e_bars = Vec::new();
-                for i in 0..n {
-                    let util = snap
-                        .readings
-                        .get(&format!("cpu_t{i}_util"))
-                        .map(|r| r.current)
-                        .unwrap_or(0.0);
-                    let is_e = inv
-                        .cpu
-                        .core_topology
-                        .get(i)
-                        .map(|t| t.efficiency_class == 0 && inv.cpu.is_hybrid)
-                        .unwrap_or(false);
-                    if is_e {
-                        e_bars.push(Bar::new(i as f64, util).width(0.7));
-                    } else {
-                        p_bars.push(Bar::new(i as f64, util).width(0.7));
-                    }
+    m3_card(ui, p, "", |ui| {
+        // Card Header Row with Title, Kind Badge, Edit, Copy Stats, Duplicate, Delete
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(&chart.title).size(12.5).strong().color(p.on_surface));
+            m3_chip(
+                ui,
+                &format!("{} • {}", chart.kind.label(), chart.window.label()),
+                p.surface_container_high,
+                p.on_surface_variant,
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("×").on_hover_text("Remove chart").clicked() {
+                    *action_delete = Some(chart.id.clone());
                 }
-                Plot::new("viz_per_core_bars")
-                    .height(220.0)
-                    .legend(Legend::default())
-                    .include_y(0.0)
-                    .include_y(100.0)
-                    .show(ui, |plot_ui| {
-                        plot_ui.bar_chart(
-                            BarChart::new(p_bars)
-                                .name("P-Core Threads")
-                                .color(Color32::from_rgb(56, 189, 248)),
-                        );
-                        if !e_bars.is_empty() {
-                            plot_ui.bar_chart(
-                                BarChart::new(e_bars)
-                                    .name("E-Core Threads")
-                                    .color(Color32::from_rgb(52, 211, 153)),
-                            );
-                        }
-                    });
-            });
-        });
-
-        ui.add_space(8.0);
-
-        // Row 2: Power & I/O Throughput + Resource Capacity Allocation
-        ui.columns(2, |cols| {
-            m3_card(&mut cols[0], p, "GPU POWER (W), NETWORK & DISK I/O (KB/s)", |ui| {
-                Plot::new("viz_power_io_plot")
-                    .height(210.0)
-                    .legend(Legend::default())
-                    .include_y(0.0)
-                    .show(ui, |plot_ui| {
-                        plot_ui.line(
-                            Line::new(PlotPoints::from(power_pts))
-                                .name("GPU Power (W)")
-                                .color(Color32::from_rgb(251, 146, 60))
-                                .width(2.0_f32),
-                        );
-                        plot_ui.line(
-                            Line::new(PlotPoints::from(net_pts))
-                                .name("Net Total (KB/s)")
-                                .color(Color32::from_rgb(56, 189, 248))
-                                .width(1.8_f32),
-                        );
-                        plot_ui.line(
-                            Line::new(PlotPoints::from(disk_pts))
-                                .name("Disk I/O (KB/s)")
-                                .color(Color32::from_rgb(244, 114, 182))
-                                .width(1.8_f32),
-                        );
-                    });
-            });
-
-            m3_card(&mut cols[1], p, "MEMORY, VRAM & STORAGE CAPACITY GAUGES", |ui| {
-                let ram_pct = snap.readings.get("mem_load").map(|r| r.current).unwrap_or(0.0);
-                let ram_used = snap.readings.get("mem_used").map(|r| r.current).unwrap_or(0.0) / 1024.0;
-                let ram_tot = inv.memory.total_physical_bytes as f64 / 1073741824.0;
-                m3_linear_progress(
-                    ui,
-                    p,
-                    "System RAM",
-                    ram_pct,
-                    100.0,
-                    &format!("{ram_used:.1} / {ram_tot:.1} GB ({ram_pct:.0}%)"),
-                    Color32::from_rgb(167, 139, 250),
-                );
-
-                if let Some(gpu) = inv.gpus.iter().find(|g| g.nvml_available).or_else(|| inv.gpus.first()) {
-                    let vram_used = snap.readings.get("gpu0_vram_used").map(|r| r.current).unwrap_or(0.0);
-                    let vram_tot = gpu.dedicated_vram_mb.max(1) as f64;
-                    m3_linear_progress(
-                        ui,
-                        p,
-                        &format!("VRAM ({})", gpu.name),
-                        vram_used,
-                        vram_tot,
-                        &format!("{vram_used:.0} / {vram_tot:.0} MB"),
-                        Color32::from_rgb(56, 189, 248),
-                    );
+                if ui.small_button("Dup").on_hover_text("Duplicate chart").clicked() {
+                    *action_dup = Some(idx);
                 }
-
-                for vol in inv.volumes.iter().take(4) {
-                    let tot = vol.total_bytes.max(1) as f64 / 1073741824.0;
-                    let used = vol.total_bytes.saturating_sub(vol.free_bytes) as f64 / 1073741824.0;
-                    let pct = (used / tot) * 100.0;
-                    let col = if pct > 85.0 { p.error } else if pct > 65.0 { p.warning } else { p.success };
-                    m3_linear_progress(
-                        ui,
-                        p,
-                        &format!("Volume {} {}", vol.mount_point, vol.label),
-                        pct,
-                        100.0,
-                        &format!("{used:.0} / {tot:.0} GB ({pct:.0}%)"),
-                        col,
-                    );
+                if ui.small_button("Copy").on_hover_text("Copy chart statistics nicely formatted for pasting").clicked() {
+                    let report = build_chart_copy_summary(chart, snap, temp_unit);
+                    *action_copy = Some((report, format!("'{}' stats", chart.title)));
+                }
+                if ui.small_button("Edit").on_hover_text("Customize metrics, chart type, window & threshold").clicked() {
+                    *action_edit = Some(chart.id.clone());
                 }
             });
         });
-    });
-}
 
-fn render_procs_and_net(ui: &mut Ui, snap: &TelemetrySnapshot, p: M3Palette) {
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.columns(2, |cols| {
-            // Top 12 Processes by RAM (MB)
-            m3_card(&mut cols[0], p, "TOP 12 MEMORY CONSUMERS (MB)", |ui| {
-                let mut by_ram = snap.top_processes.clone();
-                by_ram.sort_by(|a, b| b.memory_mb.partial_cmp(&a.memory_mb).unwrap_or(std::cmp::Ordering::Equal));
-                let top: Vec<_> = by_ram.into_iter().take(12).collect();
-                let labels: Vec<String> = top.iter().map(|x| x.name.clone()).collect();
-                let bars: Vec<Bar> = top
-                    .iter()
-                    .enumerate()
-                    .map(|(i, x)| Bar::new(i as f64, x.memory_mb).width(0.65).name(&x.name))
-                    .collect();
+        ui.add_space(4.0);
 
-                Plot::new("viz_top_ram_procs")
-                    .height(260.0)
-                    .x_axis_formatter(move |mark, _| {
-                        let i = mark.value.round() as i64;
-                        if i >= 0 && (i as usize) < labels.len() {
-                            let s = &labels[i as usize];
-                            if s.len() > 10 { format!("{}..", &s[..8]) } else { s.clone() }
+        // Rich Meaningful Stats Strip (Cur / Min / Avg / Max / P95) right above the plot!
+        if chart.kind != ChartKind::BenchmarkRadar && !chart.sensor_ids.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                for (si, sid) in chart.sensor_ids.iter().take(4).enumerate() {
+                    if let Some(r) = snap.readings.get(sid) {
+                        let col = SERIES_PALETTE[si % SERIES_PALETTE.len()];
+                        let vals: Vec<f64> = r.history.iter().map(|&(_, v)| display_val(r, v, temp_unit)).collect();
+                        let cur = display_val(r, r.current, temp_unit);
+                        let p95 = percentile(&vals, 0.95).unwrap_or(cur);
+                        let avg = if vals.is_empty() {
+                            cur
                         } else {
-                            String::new()
-                        }
-                    })
-                    .show(ui, |plot_ui| {
-                        plot_ui.bar_chart(
-                            BarChart::new(bars)
-                                .name("RAM (MB)")
-                                .color(Color32::from_rgb(167, 139, 250)),
+                            vals.iter().sum::<f64>() / vals.len() as f64
+                        };
+                        let min_v = display_val(r, r.min, temp_unit);
+                        let max_v = display_val(r, r.max, temp_unit);
+                        let unit = display_unit(r, temp_unit);
+                        let stat_txt = format!(
+                            "{}: {:.1}{}  (avg {:.1} • p95 {:.1} • {:.1}..{:.1})",
+                            short_label(&r.label, 16),
+                            cur,
+                            unit,
+                            avg,
+                            p95,
+                            min_v,
+                            max_v
                         );
-                    });
-            });
-
-            // Top 12 Processes by Energy / CPU Impact
-            m3_card(&mut cols[1], p, "TOP 12 ENERGY IMPACT & CPU CONSUMERS", |ui| {
-                let mut by_en = snap.top_processes.clone();
-                by_en.sort_by(|a, b| b.energy_impact.partial_cmp(&a.energy_impact).unwrap_or(std::cmp::Ordering::Equal));
-                let top: Vec<_> = by_en.into_iter().take(12).collect();
-                let labels: Vec<String> = top.iter().map(|x| x.name.clone()).collect();
-                let bars: Vec<Bar> = top
-                    .iter()
-                    .enumerate()
-                    .map(|(i, x)| Bar::new(i as f64, x.energy_impact).width(0.65).name(&x.name))
-                    .collect();
-
-                Plot::new("viz_top_energy_procs")
-                    .height(260.0)
-                    .x_axis_formatter(move |mark, _| {
-                        let i = mark.value.round() as i64;
-                        if i >= 0 && (i as usize) < labels.len() {
-                            let s = &labels[i as usize];
-                            if s.len() > 10 { format!("{}..", &s[..8]) } else { s.clone() }
-                        } else {
-                            String::new()
-                        }
-                    })
-                    .show(ui, |plot_ui| {
-                        plot_ui.bar_chart(
-                            BarChart::new(bars)
-                                .name("Energy Score")
-                                .color(Color32::from_rgb(251, 191, 36)),
+                        let resp = ui.add(
+                            egui::Label::new(RichText::new(stat_txt).size(10.5).monospace().color(col))
+                                .sense(egui::Sense::click()),
                         );
-                    });
-            });
-        });
-
-        ui.add_space(8.0);
-
-        // Sensor Group Breakdown & Poll Timings Chart
-        m3_card(ui, p, "TELEMETRY SUBSYSTEM POLL DURATION (MS)", |ui| {
-            let labels: Vec<String> = snap.group_timings.iter().map(|g| g.group.clone()).collect();
-            let bars: Vec<Bar> = snap
-                .group_timings
-                .iter()
-                .enumerate()
-                .map(|(i, g)| Bar::new(i as f64, g.poll_ms).width(0.55).name(&g.group))
-                .collect();
-            Plot::new("viz_poll_bars")
-                .height(180.0)
-                .x_axis_formatter(move |mark, _| {
-                    let i = mark.value.round() as i64;
-                    if i >= 0 && (i as usize) < labels.len() {
-                        labels[i as usize].clone()
-                    } else {
-                        String::new()
+                        if resp.on_hover_text("Click to copy this metric's live stats").clicked() {
+                            *action_copy = Some((
+                                format!(
+                                    "{}: Current {:.1}{u} | Avg {:.1}{u} | P95 {:.1}{u} | Min {:.1}{u} | Max {:.1}{u}",
+                                    r.label, cur, avg, p95, min_v, max_v, u = unit
+                                ),
+                                r.label.clone(),
+                            ));
+                        }
                     }
-                })
-                .show(ui, |plot_ui| {
-                    plot_ui.bar_chart(
-                        BarChart::new(bars)
-                            .name("Poll Time (ms)")
-                            .color(Color32::from_rgb(52, 211, 153)),
-                    );
-                });
-        });
-    });
-}
-
-fn render_wireless_and_storage(
-    ui: &mut Ui,
-    inv: &SystemInventory,
-    wifi: &WifiAnalyzerEngine,
-    bluetooth: &BluetoothScannerEngine,
-    p: M3Palette,
-) {
-    let wsnap = wifi.state.read().unwrap().clone();
-    let bsnap = bluetooth.state.read().unwrap().clone();
-
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.columns(2, |cols| {
-            // Wi-Fi AP RSSI & Band Breakdown
-            m3_card(&mut cols[0], p, "WI-FI ACCESS POINTS SIGNAL QUALITY (LIVE)", |ui| {
-                if wsnap.networks.is_empty() {
-                    ui.label(RichText::new("No Wi-Fi scan data yet — click below to run a quick scan.").size(11.5).color(p.on_surface_variant));
-                    if ui.button("Scan Wi-Fi Now").clicked() {
-                        wifi.trigger_scan_async(true);
-                    }
-                } else {
-                    let c24 = wsnap.networks.iter().filter(|n| n.band == WifiBand::Band24Ghz).count();
-                    let c5 = wsnap.networks.iter().filter(|n| n.band == WifiBand::Band5Ghz).count();
-                    let c6 = wsnap.networks.iter().filter(|n| n.band == WifiBand::Band6Ghz).count();
-                    ui.horizontal(|ui| {
-                        m3_chip(ui, &format!("2.4 GHz: {c24}"), p.surface_container_high, p.on_surface);
-                        m3_chip(ui, &format!("5 GHz: {c5}"), p.surface_container_high, p.tertiary);
-                        m3_chip(ui, &format!("6 GHz: {c6}"), p.surface_container_high, p.success);
-                    });
-                    ui.add_space(6.0);
-                    let top: Vec<_> = wsnap.networks.iter().take(12).collect();
-                    let labels: Vec<String> = top.iter().map(|n| n.ssid.clone()).collect();
-                    let bars: Vec<Bar> = top
-                        .iter()
-                        .enumerate()
-                        .map(|(i, n)| Bar::new(i as f64, n.signal_quality as f64).width(0.6).name(&n.ssid))
-                        .collect();
-                    Plot::new("viz_wifi_bars")
-                        .height(210.0)
-                        .include_y(0.0)
-                        .include_y(100.0)
-                        .x_axis_formatter(move |mark, _| {
-                            let i = mark.value.round() as i64;
-                            if i >= 0 && (i as usize) < labels.len() {
-                                let s = &labels[i as usize];
-                                if s.len() > 10 { format!("{}..", &s[..8]) } else { s.clone() }
-                            } else {
-                                String::new()
-                            }
-                        })
-                        .show(ui, |plot_ui| {
-                            plot_ui.bar_chart(
-                                BarChart::new(bars)
-                                    .name("Signal Quality %")
-                                    .color(Color32::from_rgb(56, 189, 248)),
-                            );
-                        });
                 }
             });
+            ui.add_space(4.0);
+        }
 
-            // Bluetooth & BLE Signal Distribution
-            m3_card(&mut cols[1], p, "BLUETOOTH & BLE SIGNAL DISTRIBUTION (LIVE)", |ui| {
-                if bsnap.devices.is_empty() {
-                    ui.label(RichText::new("No Bluetooth devices scanned yet — start live BLE scan below.").size(11.5).color(p.on_surface_variant));
-                    if ui.button("Start BLE Scan").clicked() {
-                        bluetooth.refresh_classic_and_radios_async(false);
-                        bluetooth.start_ble_watcher();
-                    }
-                } else {
-                    let ble = bsnap.devices.iter().filter(|d| d.protocol != BtProtocol::Classic).count();
-                    let cls = bsnap.devices.iter().filter(|d| d.protocol != BtProtocol::Ble).count();
-                    ui.horizontal(|ui| {
-                        m3_chip(ui, &format!("BLE: {ble}"), p.surface_container_high, p.tertiary);
-                        m3_chip(ui, &format!("Classic: {cls}"), p.surface_container_high, p.on_surface);
-                        m3_chip(ui, &format!("Packets: {}", bsnap.ble_packets_total), p.surface_container_high, p.success);
-                    });
-                    ui.add_space(6.0);
-                    let top: Vec<_> = bsnap.devices.iter().filter(|d| d.rssi_dbm.is_some()).take(12).collect();
-                    let labels: Vec<String> = top.iter().map(|d| d.name.clone()).collect();
-                    let bars: Vec<Bar> = top
-                        .iter()
-                        .enumerate()
-                        .map(|(i, d)| {
-                            let strength = (d.rssi_dbm.unwrap_or(-100) + 100).clamp(0, 100) as f64;
-                            Bar::new(i as f64, strength).width(0.6).name(&d.name)
-                        })
-                        .collect();
-                    Plot::new("viz_bt_bars")
-                        .height(210.0)
-                        .include_y(0.0)
-                        .include_y(100.0)
-                        .x_axis_formatter(move |mark, _| {
-                            let i = mark.value.round() as i64;
-                            if i >= 0 && (i as usize) < labels.len() {
-                                let s = &labels[i as usize];
-                                if s.len() > 10 { format!("{}..", &s[..8]) } else { s.clone() }
-                            } else {
-                                String::new()
+        // Plot Canvas
+        let h = chart.height_px.clamp(160.0, 420.0);
+        match chart.kind {
+            ChartKind::Line | ChartKind::Area => {
+                let filled = chart.kind == ChartKind::Area;
+                let max_pts = chart.window.max_points();
+                Plot::new(format!("gb_plot_{}", chart.id))
+                    .height(h)
+                    .legend(Legend::default())
+                    .show_axes(true)
+                    .show_grid(true)
+                    .show(ui, |plot_ui| {
+                        for (si, sid) in chart.sensor_ids.iter().enumerate() {
+                            if let Some(r) = snap.readings.get(sid) {
+                                let col = SERIES_PALETTE[si % SERIES_PALETTE.len()];
+                                let skip = r.history.len().saturating_sub(max_pts);
+                                let pts: PlotPoints = r
+                                    .history
+                                    .iter()
+                                    .skip(skip)
+                                    .map(|&(t, v)| [t, display_val(r, v, temp_unit)])
+                                    .collect();
+                                let mut line = Line::new(pts)
+                                    .name(format!("{} ({})", r.label, display_unit(r, temp_unit)))
+                                    .color(col)
+                                    .width(2.0_f32);
+                                if filled {
+                                    line = line.fill(0.0_f32);
+                                }
+                                plot_ui.line(line);
                             }
-                        })
-                        .show(ui, |plot_ui| {
-                            plot_ui.bar_chart(
-                                BarChart::new(bars)
-                                    .name("BLE Signal (RSSI+100)")
-                                    .color(Color32::from_rgb(52, 211, 153)),
+                        }
+                        if let Some(th) = chart.threshold {
+                            plot_ui.hline(
+                                HLine::new(th)
+                                    .name(&chart.threshold_label)
+                                    .color(p.error)
+                                    .style(egui_plot::LineStyle::dashed_dense())
+                                    .width(1.5_f32),
                             );
-                        });
-                }
-            });
-        });
-
-        ui.add_space(8.0);
-
-        // Hardware Inventory Distribution (PCI / USB / Drives / Audio / NICs)
-        m3_card(ui, p, "HARDWARE INVENTORY & STORAGE VOLUME BREAKDOWN", |ui| {
-            let mut by_bus: BTreeMap<&str, usize> = BTreeMap::new();
-            by_bus.insert("PCI/PCIe", inv.pci_devices.len());
-            by_bus.insert("USB", inv.usb_devices.len());
-            by_bus.insert("Drives", inv.drives.len());
-            by_bus.insert("Monitors", inv.monitors.len());
-            by_bus.insert("Network", inv.network_adapters.len());
-            by_bus.insert("Audio", inv.audio_devices.len());
-
-            let labels: Vec<&str> = by_bus.keys().copied().collect();
-            let bars: Vec<Bar> = by_bus
-                .values()
-                .enumerate()
-                .map(|(i, &c)| Bar::new(i as f64, c as f64).width(0.55))
-                .collect();
-
-            Plot::new("viz_hw_inventory_bars")
-                .height(175.0)
-                .x_axis_formatter(move |mark, _| {
-                    let i = mark.value.round() as i64;
-                    if i >= 0 && (i as usize) < labels.len() {
-                        labels[i as usize].to_string()
-                    } else {
-                        String::new()
-                    }
-                })
-                .show(ui, |plot_ui| {
-                    plot_ui.bar_chart(
-                        BarChart::new(bars)
-                            .name("Detected Hardware Devices")
-                            .color(Color32::from_rgb(251, 191, 36)),
-                    );
-                });
-        });
-    });
-}
-
-fn render_benchmark_radar(
-    ui: &mut Ui,
-    inv: &SystemInventory,
-    bench: &BenchStressState,
-    p: M3Palette,
-    st: &mut VisualizerUiState,
-) {
-    let live_run = bench.build_current_snapshot_run("Current Live".into(), String::new(), inv);
-    let baseline: Option<&SavedBenchmarkRun> = bench.saved_runs.get(st.selected_baseline_idx);
-
-    ui.columns(2, |cols| {
-        // Left: 9-Axis Spider / Radar Polygon Chart
-        m3_card(&mut cols[0], p, "9-DOMAIN SYSTEM PERFORMANCE RADAR", |ui| {
-            if !bench.saved_runs.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Overlay Saved Baseline:").size(11.0).color(p.on_surface_variant));
-                    let sel_txt = baseline.map(|b| b.label.clone()).unwrap_or_else(|| "None".into());
-                    egui::ComboBox::from_id_salt("viz_radar_base_cb")
-                        .selected_text(sel_txt)
-                        .width(180.0)
-                        .show_ui(ui, |ui| {
-                            for (i, r) in bench.saved_runs.iter().enumerate() {
-                                ui.selectable_value(&mut st.selected_baseline_idx, i, format!("{} ({})", r.label, r.overall_score));
-                            }
-                        });
-                });
-                ui.add_space(6.0);
+                        }
+                    });
             }
-            draw_9axis_radar(ui, p, &live_run, baseline);
-        });
-
-        // Right: Historical ForgeScore Trend Across Saved Runs
-        m3_card(&mut cols[1], p, "HISTORICAL BENCHMARK SCORE TREND", |ui| {
-            if bench.saved_runs.is_empty() {
-                ui.label(
-                    RichText::new("Save benchmark snapshots in the Benchmarks tab to track your system's ForgeScore history over time.")
-                        .size(11.5)
-                        .color(p.on_surface_variant),
-                );
-            } else {
-                // Reverse so oldest is left, newest is right
-                let ordered: Vec<&SavedBenchmarkRun> = bench.saved_runs.iter().rev().collect();
-                let labels: Vec<String> = ordered.iter().map(|r| r.label.clone()).collect();
-                let pts: Vec<[f64; 2]> = ordered
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| [i as f64, r.overall_score as f64])
-                    .collect();
-
-                Plot::new("viz_bench_trend")
-                    .height(310.0)
-                    .legend(Legend::default())
+            ChartKind::BarSnapshot => {
+                let mut labels = Vec::new();
+                let mut bars = Vec::new();
+                for (si, sid) in chart.sensor_ids.iter().enumerate() {
+                    if let Some(r) = snap.readings.get(sid) {
+                        let v = display_val(r, r.current, temp_unit);
+                        labels.push(short_label(&r.label, 11));
+                        bars.push(
+                            Bar::new(si as f64, v)
+                                .width(0.65)
+                                .name(format!("{}: {:.1} {}", r.label, v, display_unit(r, temp_unit)))
+                                .fill(SERIES_PALETTE[si % SERIES_PALETTE.len()]),
+                        );
+                    }
+                }
+                Plot::new(format!("gb_bar_{}", chart.id))
+                    .height(h)
                     .include_y(0.0)
-                    .include_y(10000.0)
                     .x_axis_formatter(move |mark, _| {
                         let i = mark.value.round() as i64;
                         if i >= 0 && (i as usize) < labels.len() {
@@ -629,16 +705,132 @@ fn render_benchmark_radar(
                         }
                     })
                     .show(ui, |plot_ui| {
-                        plot_ui.line(
-                            Line::new(PlotPoints::from(pts))
-                                .name("Overall ForgeScore")
-                                .color(Color32::from_rgb(56, 189, 248))
-                                .width(2.5_f32),
-                        );
+                        plot_ui.bar_chart(BarChart::new(bars).name(&chart.title));
+                        if let Some(th) = chart.threshold {
+                            plot_ui.hline(
+                                HLine::new(th)
+                                    .color(p.error)
+                                    .style(egui_plot::LineStyle::dashed_dense()),
+                            );
+                        }
                     });
             }
-        });
+            ChartKind::ScatterXY => {
+                if chart.sensor_ids.len() < 2 {
+                    ui.label(RichText::new("Click 'Edit' and select 2 sensors (1st = X axis, 2nd = Y axis).").size(11.5).color(p.on_surface_variant));
+                } else if let (Some(rx), Some(ry)) = (
+                    snap.readings.get(&chart.sensor_ids[0]),
+                    snap.readings.get(&chart.sensor_ids[1]),
+                ) {
+                    let max_pts = chart.window.max_points();
+                    let n = rx.history.len().min(ry.history.len()).min(max_pts);
+                    let sx = rx.history.len().saturating_sub(n);
+                    let sy = ry.history.len().saturating_sub(n);
+                    let pts: PlotPoints = (0..n)
+                        .map(|i| {
+                            [
+                                display_val(rx, rx.history[sx + i].1, temp_unit),
+                                display_val(ry, ry.history[sy + i].1, temp_unit),
+                            ]
+                        })
+                        .collect();
+                    Plot::new(format!("gb_scatter_{}", chart.id))
+                        .height(h)
+                        .x_axis_label(format!("{} ({})", rx.label, display_unit(rx, temp_unit)))
+                        .y_axis_label(format!("{} ({})", ry.label, display_unit(ry, temp_unit)))
+                        .legend(Legend::default())
+                        .show(ui, |plot_ui| {
+                            plot_ui.points(
+                                Points::new(pts)
+                                    .name(format!("{} vs {}", rx.label, ry.label))
+                                    .radius(3.5_f32)
+                                    .color(SERIES_PALETTE[0]),
+                            );
+                        });
+                }
+            }
+            ChartKind::BenchmarkRadar => {
+                let live_run = bench.build_current_snapshot_run("Current Live".into(), String::new(), inv);
+                let baseline = bench.saved_runs.get(*selected_baseline_idx);
+                if !bench.saved_runs.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Overlay Baseline:").size(10.5).color(p.on_surface_variant));
+                        let sel_txt = baseline.map(|b| b.label.clone()).unwrap_or_else(|| "None".into());
+                        egui::ComboBox::from_id_salt(format!("radar_cb_{}", chart.id))
+                            .selected_text(sel_txt)
+                            .width(160.0)
+                            .show_ui(ui, |ui| {
+                                for (ri, r) in bench.saved_runs.iter().enumerate() {
+                                    ui.selectable_value(selected_baseline_idx, ri, format!("{} ({})", r.label, r.overall_score));
+                                }
+                            });
+                    });
+                }
+                draw_9axis_radar(ui, p, &live_run, baseline, h);
+            }
+        }
     });
+}
+
+fn display_val(r: &crate::model::SensorReading, raw: f64, unit: TemperatureUnit) -> f64 {
+    if r.kind == crate::model::SensorKind::Temperature {
+        unit.convert(raw)
+    } else {
+        raw
+    }
+}
+
+fn display_unit(r: &crate::model::SensorReading, unit: TemperatureUnit) -> String {
+    if r.kind == crate::model::SensorKind::Temperature {
+        unit.symbol().to_string()
+    } else {
+        r.unit.clone()
+    }
+}
+
+fn percentile(vals: &[f64], q: f64) -> Option<f64> {
+    if vals.is_empty() {
+        return None;
+    }
+    let mut sorted = vals.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let idx = ((sorted.len() - 1) as f64 * q).round() as usize;
+    sorted.get(idx).copied()
+}
+
+fn short_label(s: &str, max: usize) -> String {
+    if s.len() > max {
+        format!("{}..", &s[..max.saturating_sub(2)])
+    } else {
+        s.to_string()
+    }
+}
+
+fn build_chart_copy_summary(
+    chart: &CustomChartConfig,
+    snap: &TelemetrySnapshot,
+    temp_unit: TemperatureUnit,
+) -> String {
+    let mut out = format!("=== {} ({}) ===\n", chart.title, chart.kind.label());
+    for sid in &chart.sensor_ids {
+        if let Some(r) = snap.readings.get(sid) {
+            let vals: Vec<f64> = r.history.iter().map(|&(_, v)| display_val(r, v, temp_unit)).collect();
+            let cur = display_val(r, r.current, temp_unit);
+            let avg = if vals.is_empty() { cur } else { vals.iter().sum::<f64>() / vals.len() as f64 };
+            let p95 = percentile(&vals, 0.95).unwrap_or(cur);
+            let u = display_unit(r, temp_unit);
+            out.push_str(&format!(
+                "- {}: Current {:.1}{u} | Avg {:.1}{u} | P95 {:.1}{u} | Min {:.1}{u} | Max {:.1}{u}\n",
+                r.label,
+                cur,
+                avg,
+                p95,
+                display_val(r, r.min, temp_unit),
+                display_val(r, r.max, temp_unit)
+            ));
+        }
+    }
+    out.trim_end().to_string()
 }
 
 fn draw_9axis_radar(
@@ -646,23 +838,22 @@ fn draw_9axis_radar(
     p: M3Palette,
     live: &SavedBenchmarkRun,
     baseline: Option<&SavedBenchmarkRun>,
+    height: f32,
 ) {
-    let desired = Vec2::new(ui.available_width().max(280.0), 310.0);
+    let desired = Vec2::new(ui.available_width().max(240.0), height);
     let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
     let painter = ui.painter_at(rect);
 
     painter.rect_filled(rect, 8.0, p.surface_container_low);
     let center = rect.center();
-    let max_r = (rect.width().min(rect.height()) * 0.38).max(60.0);
+    let max_r = (rect.width().min(rect.height()) * 0.36).max(55.0);
 
     let axes = ["CPU", "RAM", "Disk", "GPU", "Wi-Fi", "BT", "LAN", "WAN", "OS"];
     let n = axes.len();
-
     let angle_for = |i: usize| -> f32 {
         -std::f32::consts::FRAC_PI_2 + (i as f32) * (std::f32::consts::TAU / n as f32)
     };
 
-    // Grid rings (25, 50, 75, 100)
     for ring in [0.25f32, 0.50, 0.75, 1.0] {
         let mut pts = Vec::with_capacity(n + 1);
         for i in 0..=n {
@@ -671,14 +862,12 @@ fn draw_9axis_radar(
         }
         painter.add(egui::Shape::line(pts, Stroke::new(0.8_f32, p.outline_variant)));
     }
-
-    // Spokes + Axis labels
     for (i, &lbl) in axes.iter().enumerate() {
         let a = angle_for(i);
         let tip = Pos2::new(center.x + a.cos() * max_r, center.y + a.sin() * max_r);
         painter.line_segment([center, tip], Stroke::new(0.7_f32, p.outline_variant));
-        let lpos = Pos2::new(center.x + a.cos() * (max_r + 18.0), center.y + a.sin() * (max_r + 18.0));
-        painter.text(lpos, egui::Align2::CENTER_CENTER, lbl, egui::FontId::monospace(10.5), p.on_surface_variant);
+        let lpos = Pos2::new(center.x + a.cos() * (max_r + 16.0), center.y + a.sin() * (max_r + 16.0));
+        painter.text(lpos, egui::Align2::CENTER_CENTER, lbl, egui::FontId::monospace(10.0), p.on_surface_variant);
     }
 
     let scores_vec = |r: &SavedBenchmarkRun| -> [f64; 9] {
@@ -688,7 +877,6 @@ fn draw_9axis_radar(
         ]
     };
 
-    // Draw saved baseline polygon first (muted amber)
     if let Some(base) = baseline {
         let vals = scores_vec(base);
         let pts: Vec<Pos2> = vals
@@ -707,7 +895,6 @@ fn draw_9axis_radar(
         painter.add(egui::Shape::line(closed, Stroke::new(1.8_f32, col)));
     }
 
-    // Draw live polygon (bright sky)
     let live_vals = scores_vec(live);
     if live_vals.iter().any(|&v| v > 0.0) {
         let pts: Vec<Pos2> = live_vals
@@ -729,7 +916,7 @@ fn draw_9axis_radar(
             center,
             egui::Align2::CENTER_CENTER,
             "Run benchmarks to plot 9-axis radar",
-            egui::FontId::proportional(11.5),
+            egui::FontId::proportional(11.0),
             p.on_surface_variant,
         );
     }

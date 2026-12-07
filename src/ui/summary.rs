@@ -257,10 +257,7 @@ pub fn render_summary(
 }
 
 fn kv_line(ui: &mut Ui, p: M3Palette, k: &str, v: &str) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(format!("{k}:")).size(12.0).color(p.on_surface_variant));
-        ui.label(RichText::new(v).size(12.0).color(p.on_surface));
-    });
+    crate::ui::table_kit::copyable_kv_row(ui, p, k, v);
 }
 
 fn opt_bool(v: Option<bool>) -> String {

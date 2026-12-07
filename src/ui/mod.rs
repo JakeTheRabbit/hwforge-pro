@@ -10,6 +10,7 @@ pub mod pro_hub;
 pub mod processes_view;
 pub mod sensors_view;
 pub mod summary;
+pub mod table_kit;
 pub mod tmog_views;
 pub mod tree;
 pub mod visualizer_view;
@@ -20,8 +21,9 @@ use crate::model::{AppConfig, SystemInventory, TelemetrySnapshot, TemperatureUni
 use crate::pro::flight_recorder::FlightRecorder;
 use crate::pro::remote::RemoteHttpServer;
 use crate::pro::startup::format_spec_sheet;
+use crate::pro::tray::{SystemTrayHandle, TrayCommand};
 use crate::sensors::TelemetryController;
-use egui::{Color32, CornerRadius, Margin, RichText, Stroke, Vec2};
+use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Vec2};
 use m3::{apply_m3_style, m3_chip, shadcn_nav_item, M3Palette};
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
@@ -79,7 +81,7 @@ impl ActiveTab {
     pub fn title(self) -> &'static str {
         match self {
             ActiveTab::Summary => "Summary",
-            ActiveTab::Visualizer => "Visualizer",
+            ActiveTab::Visualizer => "Graph Builder",
             ActiveTab::SystemTree => "System Info",
             ActiveTab::Sensors => "Sensors",
             ActiveTab::PowerFreq => "Power & Freq",
@@ -136,6 +138,32 @@ const NAV_CATEGORIES: &[(&str, &[ActiveTab])] = &[
     ),
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitLayout {
+    Single,
+    TwoCols,
+    TwoRows,
+    ThreeCols,
+    Grid2x2,
+}
+
+impl SplitLayout {
+    pub fn pane_count(self) -> usize {
+        match self {
+            SplitLayout::Single => 1,
+            SplitLayout::TwoCols | SplitLayout::TwoRows => 2,
+            SplitLayout::ThreeCols => 3,
+            SplitLayout::Grid2x2 => 4,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkspaceTab {
+    pub id: u64,
+    pub view: ActiveTab,
+}
+
 pub struct HwForgeApp {
     inventory: Arc<SystemInventory>,
     telemetry: Arc<RwLock<TelemetrySnapshot>>,
@@ -143,9 +171,18 @@ pub struct HwForgeApp {
     config: Arc<RwLock<AppConfig>>,
     controller: Arc<TelemetryController>,
     server: Option<RemoteHttpServer>,
-    active_tab: ActiveTab,
-    open_tabs: Vec<ActiveTab>,
+    tray: Option<SystemTrayHandle>,
+    force_quit: bool,
+
+    // Browser-style tabs + Multi-pane Split Screen
+    tabs: Vec<WorkspaceTab>,
+    next_tab_id: u64,
+    split_layout: SplitLayout,
+    pane_tab_ids: [u64; 4],
+    focused_pane: usize,
     collapsed_sections: HashSet<&'static str>,
+
+    // View states
     visualizer_state: visualizer_view::VisualizerUiState,
     tree_state: tree::TreeState,
     sensors_state: sensors_view::SensorsViewState,
@@ -160,6 +197,7 @@ pub struct HwForgeApp {
     bench_procs_state: bench_procs::BenchProcsUiState,
     custom_alerts_state: custom_alerts::CustomAlertsState,
     pro_hub_state: pro_hub::ProHubState,
+
     applied_theme: Option<UiTheme>,
     palette: M3Palette,
     copied_toast_until: Option<Instant>,
@@ -215,17 +253,16 @@ impl HwForgeApp {
             }
         }
 
-        // Initialize workspace tabs with the active view + useful defaults
-        let mut open_tabs = vec![
-            ActiveTab::Summary,
-            ActiveTab::Visualizer,
-            ActiveTab::Sensors,
-            ActiveTab::WifiAnalyzer,
-            ActiveTab::Processes,
-        ];
-        if !open_tabs.contains(&initial_tab) {
-            open_tabs.push(initial_tab);
-        }
+        // Start with ONLY 1 clean tab (never auto-spam extra tabs!)
+        let tabs = vec![WorkspaceTab {
+            id: 1,
+            view: initial_tab,
+        }];
+        let tray = if screenshot_path.is_none() {
+            Some(SystemTrayHandle::start())
+        } else {
+            None
+        };
 
         Self {
             inventory,
@@ -234,8 +271,13 @@ impl HwForgeApp {
             config,
             controller,
             server,
-            active_tab: initial_tab,
-            open_tabs,
+            tray,
+            force_quit: false,
+            tabs,
+            next_tab_id: 2,
+            split_layout: SplitLayout::Single,
+            pane_tab_ids: [1, 1, 1, 1],
+            focused_pane: 0,
             collapsed_sections: HashSet::new(),
             visualizer_state: visualizer_view::VisualizerUiState::default(),
             tree_state: tree::TreeState::default(),
@@ -260,23 +302,100 @@ impl HwForgeApp {
         }
     }
 
-    fn open_or_focus_tab(&mut self, tab: ActiveTab) {
-        if !self.open_tabs.contains(&tab) {
-            self.open_tabs.push(tab);
-        }
-        self.active_tab = tab;
+    fn focused_tab_id(&self) -> u64 {
+        let p = self.focused_pane.min(self.split_layout.pane_count() - 1);
+        self.pane_tab_ids[p]
     }
 
-    fn close_tab(&mut self, tab: ActiveTab) {
-        if self.open_tabs.len() <= 1 {
+    fn tab_view(&self, id: u64) -> ActiveTab {
+        self.tabs
+            .iter()
+            .find(|t| t.id == id)
+            .or_else(|| self.tabs.first())
+            .map(|t| t.view)
+            .unwrap_or(ActiveTab::Summary)
+    }
+
+    fn active_view(&self) -> ActiveTab {
+        self.tab_view(self.focused_tab_id())
+    }
+
+    /// Navigate the CURRENT focused tab to a view (NEVER opens a new tab unless user explicitly asks!)
+    fn navigate_current_tab(&mut self, view: ActiveTab) {
+        let tid = self.focused_tab_id();
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tid) {
+            tab.view = view;
+        }
+    }
+
+    /// Explicitly create a brand-new tab (called ONLY when user clicks '+', presses Ctrl+T, or middle-clicks sidebar)
+    fn create_new_tab(&mut self, view: ActiveTab) -> u64 {
+        let id = self.next_tab_id;
+        self.next_tab_id += 1;
+        self.tabs.push(WorkspaceTab { id, view });
+        let p = self.focused_pane.min(self.split_layout.pane_count() - 1);
+        self.pane_tab_ids[p] = id;
+        id
+    }
+
+    fn focus_tab_id(&mut self, id: u64) {
+        let p = self.focused_pane.min(self.split_layout.pane_count() - 1);
+        self.pane_tab_ids[p] = id;
+    }
+
+    fn close_tab_id(&mut self, id: u64) {
+        if self.tabs.len() <= 1 {
             return;
         }
-        if let Some(idx) = self.open_tabs.iter().position(|&t| t == tab) {
-            self.open_tabs.remove(idx);
-            if self.active_tab == tab {
-                let next_idx = idx.min(self.open_tabs.len() - 1);
-                self.active_tab = self.open_tabs[next_idx];
+        if let Some(idx) = self.tabs.iter().position(|t| t.id == id) {
+            self.tabs.remove(idx);
+            let fallback = self.tabs[idx.min(self.tabs.len() - 1)].id;
+            for slot in &mut self.pane_tab_ids {
+                if *slot == id {
+                    *slot = fallback;
+                }
             }
+        }
+    }
+
+    fn set_split_layout(&mut self, layout: SplitLayout) {
+        self.split_layout = layout;
+        let needed = layout.pane_count();
+        let default_views = [
+            ActiveTab::Summary,
+            ActiveTab::Visualizer,
+            ActiveTab::Processes,
+            ActiveTab::WifiAnalyzer,
+        ];
+        // Ensure each visible split pane points to a valid (and preferably distinct) tab
+        for pane_i in 0..needed {
+            let cur_id = self.pane_tab_ids[pane_i];
+            let valid = self.tabs.iter().any(|t| t.id == cur_id);
+            let duplicate = (0..pane_i).any(|prev| self.pane_tab_ids[prev] == cur_id);
+            if !valid || duplicate {
+                // First try an already-open tab not shown in earlier panes
+                if let Some(existing) = self
+                    .tabs
+                    .iter()
+                    .find(|t| !(0..pane_i).any(|prev| self.pane_tab_ids[prev] == t.id))
+                {
+                    self.pane_tab_ids[pane_i] = existing.id;
+                } else {
+                    // Spawn a companion tab for the newly split pane
+                    let v = default_views
+                        .iter()
+                        .copied()
+                        .find(|&dv| !self.tabs.iter().any(|t| t.view == dv))
+                        .unwrap_or(ActiveTab::Sensors);
+                    let id = self.next_tab_id;
+                    self.next_tab_id += 1;
+                    self.tabs.push(WorkspaceTab { id, view: v });
+                    self.pane_tab_ids[pane_i] = id;
+                }
+            }
+        }
+        if self.focused_pane >= needed {
+            self.focused_pane = needed - 1;
         }
     }
 
@@ -288,6 +407,200 @@ impl HwForgeApp {
         self.palette = apply_m3_style(ctx, desired);
         self.applied_theme = Some(desired);
     }
+
+    fn render_view_into(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: ActiveTab,
+        snap: &TelemetrySnapshot,
+        temp_unit: TemperatureUnit,
+        p: M3Palette,
+    ) {
+        match view {
+            ActiveTab::Summary => summary::render_summary(ui, &self.inventory, snap, temp_unit, p),
+            ActiveTab::Visualizer => visualizer_view::render_visualizer(
+                ui,
+                &self.inventory,
+                snap,
+                &self.flight_recorder,
+                &self.wifi_state.engine,
+                &self.bluetooth_state.engine,
+                &self.bench_procs_state.bench,
+                temp_unit,
+                p,
+                &mut self.visualizer_state,
+            ),
+            ActiveTab::Sensors => sensors_view::render_sensors(
+                ui,
+                snap,
+                &self.config,
+                &self.controller,
+                &mut self.sensors_state,
+            ),
+            ActiveTab::PowerFreq => power_freq::render_power_freq(
+                ui,
+                &self.inventory,
+                snap,
+                temp_unit,
+                &mut self.power_freq_state,
+            ),
+            ActiveTab::FlightRecorder => flight_view::render_flight_recorder(
+                ui,
+                &self.inventory,
+                &self.flight_recorder,
+                &self.config,
+                temp_unit,
+                &mut self.flight_state,
+            ),
+            ActiveTab::Processes => processes_view::render_processes(
+                ui,
+                snap,
+                &self.config,
+                p,
+                &mut self.procs_state,
+            ),
+            ActiveTab::Connections => tmog_views::render_connections(ui, snap, &mut self.tmog_state),
+            ActiveTab::IpScanner => {
+                ipscan_view::render_ip_scanner(ui, &self.config, p, &mut self.ipscan_state)
+            }
+            ActiveTab::WifiAnalyzer => wifi_view::render_wifi_analyzer(ui, p, &mut self.wifi_state),
+            ActiveTab::BluetoothScanner => {
+                bluetooth_view::render_bluetooth_scanner(ui, p, &mut self.bluetooth_state)
+            }
+            ActiveTab::StartupApps => tmog_views::render_startup_apps(ui, &mut self.tmog_state),
+            ActiveTab::Services => tmog_views::render_services(ui, &mut self.tmog_state),
+            ActiveTab::InstalledApps => tmog_views::render_installed_apps(ui, &mut self.tmog_state),
+            ActiveTab::DiskSpace => windirstat_view::render_windirstat(
+                ui,
+                &self.inventory,
+                p,
+                &mut self.windirstat_state,
+            ),
+            ActiveTab::Users => tmog_views::render_users(ui, &mut self.tmog_state),
+            ActiveTab::SystemTree => tree::render_tree(ui, &self.inventory, &mut self.tree_state),
+            ActiveTab::Benchmarks => bench_procs::render_bench_procs(
+                ui,
+                &self.inventory,
+                snap,
+                temp_unit,
+                p,
+                &mut self.bench_procs_state,
+            ),
+            ActiveTab::CustomAlerts => custom_alerts::render_custom_alerts(
+                ui,
+                snap,
+                &self.config,
+                &mut self.custom_alerts_state,
+            ),
+            ActiveTab::ProHub => pro_hub::render_pro_hub(
+                ui,
+                &self.inventory,
+                snap,
+                &self.telemetry,
+                &self.config,
+                &mut self.server,
+                &mut self.pro_hub_state,
+            ),
+        }
+    }
+
+    fn render_pane_frame(
+        &mut self,
+        ui: &mut egui::Ui,
+        pane_idx: usize,
+        snap: &TelemetrySnapshot,
+        temp_unit: TemperatureUnit,
+        p: M3Palette,
+    ) {
+        let is_split = self.split_layout != SplitLayout::Single;
+        let is_focused = self.focused_pane == pane_idx;
+        let tab_id = self.pane_tab_ids[pane_idx];
+        let view = self.tab_view(tab_id);
+
+        if !is_split {
+            ui.push_id(("pane", pane_idx), |ui| {
+                self.render_view_into(ui, view, snap, temp_unit, p);
+            });
+            return;
+        }
+
+        let border_col = if is_focused { p.primary } else { p.outline_variant };
+        let frame_resp = egui::Frame::new()
+            .fill(p.surface)
+            .stroke(Stroke::new(if is_focused { 1.5_f32 } else { 1.0_f32 }, border_col))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::same(8))
+            .show(ui, |ui| {
+                ui.set_min_size(Vec2::new(ui.available_width(), ui.available_height()));
+
+                // Compact pane header bar with quick view/tab selector & focus indicator
+                let mut switch_view: Option<ActiveTab> = None;
+                let mut switch_tab: Option<u64> = None;
+                ui.horizontal(|ui| {
+                    let dot_col = if is_focused { p.success } else { p.on_surface_variant };
+                    ui.label(RichText::new("●").size(9.0).color(dot_col));
+                    ui.label(
+                        RichText::new(format!("Pane {} — {} {}", pane_idx + 1, view.icon(), view.title()))
+                            .size(11.0)
+                            .strong()
+                            .color(if is_focused { p.on_surface } else { p.on_surface_variant }),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Quick view switcher for this pane
+                        egui::ComboBox::from_id_salt(("pane_view_cb", pane_idx))
+                            .selected_text(view.title())
+                            .width(125.0)
+                            .show_ui(ui, |ui| {
+                                for &(cat, items) in NAV_CATEGORIES {
+                                    ui.label(RichText::new(cat).size(9.5).strong().color(p.on_surface_variant));
+                                    for &it in items {
+                                        if ui.selectable_label(view == it, format!("{} {}", it.icon(), it.title())).clicked() {
+                                            switch_view = Some(it);
+                                        }
+                                    }
+                                }
+                            });
+                        if self.tabs.len() > 1 {
+                            egui::ComboBox::from_id_salt(("pane_tab_cb", pane_idx))
+                                .selected_text(format!("Tab #{tab_id}"))
+                                .width(72.0)
+                                .show_ui(ui, |ui| {
+                                    for t in &self.tabs {
+                                        if ui
+                                            .selectable_label(t.id == tab_id, format!("#{} {}", t.id, t.view.title()))
+                                            .clicked()
+                                        {
+                                            switch_tab = Some(t.id);
+                                        }
+                                    }
+                                });
+                        }
+                    });
+                });
+                ui.separator();
+
+                if let Some(tid) = switch_tab {
+                    self.pane_tab_ids[pane_idx] = tid;
+                    self.focused_pane = pane_idx;
+                }
+                if let Some(v) = switch_view {
+                    self.focused_pane = pane_idx;
+                    self.navigate_current_tab(v);
+                }
+
+                let live_view = self.tab_view(self.pane_tab_ids[pane_idx]);
+                ui.push_id(("pane_body", pane_idx), |ui| {
+                    self.render_view_into(ui, live_view, snap, temp_unit, p);
+                });
+            })
+            .response;
+
+        if frame_resp.interact(Sense::click()).clicked()
+            || ui.rect_contains_pointer(frame_resp.rect) && ui.input(|i| i.pointer.any_pressed())
+        {
+            self.focused_pane = pane_idx;
+        }
+    }
 }
 
 impl eframe::App for HwForgeApp {
@@ -295,34 +608,83 @@ impl eframe::App for HwForgeApp {
         self.apply_theme_if_needed(ctx);
         ctx.request_repaint_after(Duration::from_millis(250));
 
-        // Keyboard shortcuts: Ctrl+B (toggle sidebar), Ctrl+W (close active tab), Ctrl+Tab (cycle tabs)
-        let (toggle_sidebar_key, close_tab_key, next_tab_key) = ctx.input(|i| {
+        // Capture HWND once for instant Win32 system tray hide/restore
+        if let Some(ref tray) = self.tray {
+            tray.capture_main_window();
+            for cmd in tray.poll_commands() {
+                match cmd {
+                    TrayCommand::Show => {
+                        tray.restore_main_window();
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                    TrayCommand::ToggleOsd => {
+                        let mut c = self.config.write().unwrap();
+                        c.osd_visible = !c.osd_visible;
+                        let _ = c.save();
+                    }
+                    TrayCommand::TogglePause => {
+                        let cur = self.controller.paused.load(Ordering::Relaxed);
+                        self.controller.paused.store(!cur, Ordering::Relaxed);
+                    }
+                    TrayCommand::Quit => {
+                        self.force_quit = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+            }
+        }
+
+        // Intercept window 'X' button -> Close to System Tray (when enabled & not Force Quit / Screenshot)
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.force_quit
+            && self.screenshot_path.is_none()
+            && self.config.read().unwrap().close_to_tray
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if let Some(ref tray) = self.tray {
+                tray.hide_main_window();
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            }
+            return;
+        }
+
+        // Keyboard shortcuts: Ctrl+B (sidebar), Ctrl+T (new tab), Ctrl+W (close tab), Ctrl+Tab (next tab)
+        let (toggle_sb, new_tab_key, close_tab_key, next_tab_key) = ctx.input(|i| {
             let ctrl = i.modifiers.ctrl || i.modifiers.command;
             (
                 ctrl && i.key_pressed(egui::Key::B),
+                ctrl && i.key_pressed(egui::Key::T),
                 ctrl && i.key_pressed(egui::Key::W),
                 ctrl && i.key_pressed(egui::Key::Tab),
             )
         });
-        if toggle_sidebar_key {
+        if toggle_sb {
             let mut c = self.config.write().unwrap();
             c.sidebar_collapsed = !c.sidebar_collapsed;
             let _ = c.save();
         }
-        if close_tab_key {
-            let cur = self.active_tab;
-            self.close_tab(cur);
+        if new_tab_key {
+            let cur_v = self.active_view();
+            self.create_new_tab(cur_v);
         }
-        if next_tab_key && self.open_tabs.len() > 1 {
-            if let Some(idx) = self.open_tabs.iter().position(|&t| t == self.active_tab) {
-                self.active_tab = self.open_tabs[(idx + 1) % self.open_tabs.len()];
+        if close_tab_key {
+            let tid = self.focused_tab_id();
+            self.close_tab_id(tid);
+        }
+        if next_tab_key && self.tabs.len() > 1 {
+            let cur_tid = self.focused_tab_id();
+            if let Some(idx) = self.tabs.iter().position(|t| t.id == cur_tid) {
+                let next_id = self.tabs[(idx + 1) % self.tabs.len()].id;
+                self.focus_tab_id(next_id);
             }
         }
 
         let snap = self.telemetry.read().unwrap().clone();
-        let (temp_unit, cur_theme, sidebar_collapsed) = {
+        let (temp_unit, cur_theme, sidebar_collapsed, close_to_tray) = {
             let c = self.config.read().unwrap();
-            (c.temp_unit, c.theme, c.sidebar_collapsed)
+            (c.temp_unit, c.theme, c.sidebar_collapsed, c.close_to_tray)
         };
         let p = self.palette;
 
@@ -336,7 +698,6 @@ impl eframe::App for HwForgeApp {
             .frame(top_frame)
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    // shadcn SidebarTrigger button
                     let sb_icon = if sidebar_collapsed { "»" } else { "«" };
                     if ui
                         .add_sized([28.0, 26.0], egui::Button::new(RichText::new(sb_icon).size(13.0).strong()))
@@ -353,18 +714,33 @@ impl eframe::App for HwForgeApp {
                     }
 
                     ui.label(RichText::new("⚡ HWForge Pro").size(15.5).strong().color(p.on_surface));
-                    m3_chip(
-                        ui,
-                        "v1.3 • shadcn/ui",
-                        p.surface_container_high,
-                        p.on_surface_variant,
-                    );
+                    m3_chip(ui, "v1.4 • shadcn/ui", p.surface_container_high, p.on_surface_variant);
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(RichText::new("Quit").color(p.error))
+                            .on_hover_text("Fully exit HWForge Pro (window 'X' minimizes to System Tray)")
+                            .clicked()
+                        {
+                            self.force_quit = true;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+
+                        let mut ctt = close_to_tray;
+                        if ui
+                            .toggle_value(&mut ctt, "Tray")
+                            .on_hover_text("When ON, closing window minimizes HWForge Pro to System Tray")
+                            .clicked()
+                        {
+                            let mut c = self.config.write().unwrap();
+                            c.close_to_tray = ctt;
+                            let _ = c.save();
+                        }
+
                         let mut chosen = cur_theme;
                         egui::ComboBox::from_id_salt("phosphor_theme_cb")
                             .selected_text(chosen.label())
-                            .width(150.0)
+                            .width(142.0)
                             .show_ui(ui, |ui| {
                                 for t in [
                                     UiTheme::CyberObsidian,
@@ -447,48 +823,34 @@ impl eframe::App for HwForgeApp {
                             .size(11.0)
                             .color(if snap.rtss.active { p.success } else { p.on_surface_variant }),
                     );
-                    ui.label(RichText::new("•").color(p.outline_variant));
-                    let srv_on = self.server.as_ref().map(|s| s.running).unwrap_or(false);
-                    ui.label(
-                        RichText::new(if srv_on {
-                            format!("API/Prom {}", self.server.as_ref().unwrap().bind_addr)
-                        } else {
-                            "API Off".to_string()
-                        })
-                        .size(11.0)
-                        .color(if srv_on { p.tertiary } else { p.on_surface_variant }),
-                    );
-                    if snap.logging_active {
-                        ui.label(RichText::new("•").color(p.outline_variant));
-                        ui.label(RichText::new(format!("LOG ({})", snap.logging_rows_written)).size(11.0).color(p.error));
-                    }
-                    if !snap.alert_events.is_empty() {
-                        ui.label(RichText::new("•").color(p.outline_variant));
-                        ui.label(RichText::new(format!("Alerts {}", snap.alert_events.len())).size(11.0).color(p.warning));
-                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("{} open tabs  •  Ctrl+B sidebar  •  Ctrl+W close tab", self.open_tabs.len()))
-                                .size(10.5)
-                                .color(p.on_surface_variant),
+                            RichText::new(format!(
+                                "{} tab(s)  •  Ctrl+T new tab  •  Ctrl+B sidebar  •  X closes to tray",
+                                self.tabs.len()
+                            ))
+                            .size(10.5)
+                            .color(p.on_surface_variant),
                         );
                     });
                 });
             });
 
         // ─── shadcn/ui Minimisable Categorised Sidebar ────────────────────────
-        let nav_width = if sidebar_collapsed { 52.0 } else { 216.0 };
+        let nav_width = if sidebar_collapsed { 52.0 } else { 214.0 };
         let nav_frame = egui::Frame::new()
             .fill(p.surface_container_low)
             .stroke(Stroke::new(1.0_f32, p.outline_variant))
             .inner_margin(Margin::symmetric(if sidebar_collapsed { 8 } else { 10 }, 10));
 
+        let current_view = self.active_view();
         egui::SidePanel::left("nav_rail")
             .frame(nav_frame)
             .resizable(false)
             .exact_width(nav_width)
             .show(ctx, |ui| {
-                let mut clicked_tab: Option<ActiveTab> = None;
+                let mut nav_target: Option<ActiveTab> = None;
+                let mut new_tab_target: Option<ActiveTab> = None;
 
                 egui::ScrollArea::vertical()
                     .id_salt("sidebar_scroll")
@@ -499,7 +861,7 @@ impl eframe::App for HwForgeApp {
                                     ui.add_space(4.0);
                                     let (sep_rect, _) = ui.allocate_exact_size(
                                         Vec2::new(ui.available_width(), 1.0),
-                                        egui::Sense::hover(),
+                                        Sense::hover(),
                                     );
                                     ui.painter().rect_filled(sep_rect, 0.0, p.outline_variant);
                                     ui.add_space(4.0);
@@ -532,16 +894,21 @@ impl eframe::App for HwForgeApp {
                                         }
                                         _ => None,
                                     };
+                                    let mid_click = ui.input(|i| i.pointer.button_clicked(egui::PointerButton::Middle));
                                     if shadcn_nav_item(
                                         ui,
                                         p,
-                                        self.active_tab == tab,
+                                        current_view == tab,
                                         sidebar_collapsed,
                                         tab.icon(),
                                         tab.title(),
                                         badge_str.as_deref(),
                                     ) {
-                                        clicked_tab = Some(tab);
+                                        if mid_click {
+                                            new_tab_target = Some(tab);
+                                        } else {
+                                            nav_target = Some(tab);
+                                        }
                                     }
                                     ui.add_space(2.0);
                                 }
@@ -549,12 +916,16 @@ impl eframe::App for HwForgeApp {
                         }
                     });
 
-                if let Some(tab) = clicked_tab {
-                    self.open_or_focus_tab(tab);
+                // Sidebar click navigates the CURRENT focused tab (browser-style!)
+                if let Some(view) = nav_target {
+                    self.navigate_current_tab(view);
+                }
+                if let Some(view) = new_tab_target {
+                    self.create_new_tab(view);
                 }
             });
 
-        // ─── Workspace Multi-Tab Strip (Top of Central Area) ──────────────────
+        // ─── Browser-Style Tab Bar + Split Screen Controls ────────────────────
         let tab_bar_frame = egui::Frame::new()
             .fill(p.surface_container_low)
             .stroke(Stroke::new(1.0_f32, p.outline_variant))
@@ -563,238 +934,256 @@ impl eframe::App for HwForgeApp {
         egui::TopBottomPanel::top("workspace_tab_bar")
             .frame(tab_bar_frame)
             .show(ctx, |ui| {
-                let mut focus_req: Option<ActiveTab> = None;
-                let mut close_req: Option<ActiveTab> = None;
-                let mut close_others_req: Option<ActiveTab> = None;
-                let mut close_right_req: Option<ActiveTab> = None;
-                let mut open_new_req: Option<ActiveTab> = None;
+                let mut focus_tid: Option<u64> = None;
+                let mut close_tid: Option<u64> = None;
+                let mut close_others_tid: Option<u64> = None;
+                let mut new_tab_view: Option<ActiveTab> = None;
+                let mut req_split: Option<SplitLayout> = None;
 
-                let tab_count = self.open_tabs.len();
+                let focused_tid = self.focused_tab_id();
+                let tab_count = self.tabs.len();
 
                 ui.horizontal(|ui| {
-                    egui::ScrollArea::horizontal()
-                        .id_salt("workspace_tabs_scroll")
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                for &tab in &self.open_tabs {
-                                    let active = tab == self.active_tab;
-                                    let tab_bg = if active {
-                                        p.surface
-                                    } else {
-                                        Color32::TRANSPARENT
-                                    };
-                                    let tab_stroke = if active {
-                                        Stroke::new(1.0_f32, p.outline_variant)
-                                    } else {
-                                        Stroke::NONE
-                                    };
+                    // Left: Scrollable Browser-Style Tabs (entire tab rect is 100% clickable!)
+                    let right_controls_w = 240.0;
+                    let tabs_max_w = (ui.available_width() - right_controls_w).max(200.0);
 
-                                    let resp = egui::Frame::new()
-                                        .fill(tab_bg)
-                                        .stroke(tab_stroke)
-                                        .corner_radius(CornerRadius::same(6))
-                                        .inner_margin(Margin::symmetric(9, 4))
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = 5.0;
-                                                let fg = if active { p.on_surface } else { p.on_surface_variant };
-                                                let lbl_resp = ui.add(
-                                                    egui::Label::new(
-                                                        RichText::new(format!("{} {}", tab.icon(), tab.title()))
-                                                            .size(11.5)
-                                                            .color(fg),
-                                                    )
-                                                    .sense(egui::Sense::click()),
-                                                );
-                                                if lbl_resp.clicked() {
-                                                    focus_req = Some(tab);
-                                                }
-                                                if lbl_resp.middle_clicked() && tab_count > 1 {
-                                                    close_req = Some(tab);
-                                                }
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(tabs_max_w, 28.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            egui::ScrollArea::horizontal()
+                                .id_salt("workspace_tabs_scroll")
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        for tab in &self.tabs {
+                                            let is_focused = tab.id == focused_tid;
+                                            let shown_in_split = self.split_layout != SplitLayout::Single
+                                                && (0..self.split_layout.pane_count())
+                                                    .any(|pi| self.pane_tab_ids[pi] == tab.id);
 
-                                                if tab_count > 1 {
-                                                    let x_resp = ui.add(
-                                                        egui::Label::new(
-                                                            RichText::new("×")
-                                                                .size(12.5)
-                                                                .color(p.on_surface_variant),
-                                                        )
-                                                        .sense(egui::Sense::click()),
-                                                    );
-                                                    if x_resp.clicked() {
-                                                        close_req = Some(tab);
-                                                    }
-                                                }
-                                            });
-                                        })
-                                        .response;
-
-                                    // Crisp top accent line on active tab
-                                    if active {
-                                        let r = resp.rect;
-                                        ui.painter().line_segment(
-                                            [
-                                                egui::pos2(r.left() + 6.0, r.top() + 1.0),
-                                                egui::pos2(r.right() - 6.0, r.top() + 1.0),
-                                            ],
-                                            Stroke::new(2.0_f32, p.primary),
-                                        );
-                                    }
-
-                                    resp.context_menu(|ui| {
-                                        if tab_count > 1 && ui.button("Close Tab").clicked() {
-                                            close_req = Some(tab);
-                                            ui.close_menu();
-                                        }
-                                        if tab_count > 1 && ui.button("Close Other Tabs").clicked() {
-                                            close_others_req = Some(tab);
-                                            ui.close_menu();
-                                        }
-                                        if tab_count > 1 && ui.button("Close Tabs to the Right").clicked() {
-                                            close_right_req = Some(tab);
-                                            ui.close_menu();
-                                        }
-                                    });
-                                }
-
-                                // "+" Open New Tab dropdown menu
-                                ui.menu_button(
-                                    RichText::new("+").size(13.5).strong().color(p.on_surface_variant),
-                                    |ui| {
-                                        for &(cat_name, items) in NAV_CATEGORIES {
-                                            ui.label(
-                                                RichText::new(cat_name)
-                                                    .size(10.0)
-                                                    .strong()
-                                                    .color(p.on_surface_variant),
+                                            let label_str = format!("{} {}", tab.view.icon(), tab.view.title());
+                                            let galley = ui.painter().layout_no_wrap(
+                                                label_str.clone(),
+                                                egui::FontId::proportional(11.5),
+                                                p.on_surface,
                                             );
-                                            for &t in items {
-                                                let already = self.open_tabs.contains(&t);
-                                                let lbl = if already {
-                                                    format!("{} {}  •", t.icon(), t.title())
+                                            let close_w = if tab_count > 1 { 18.0 } else { 0.0 };
+                                            let tab_w = (galley.size().x + 22.0 + close_w).clamp(72.0, 200.0);
+                                            let (rect, resp) = ui.allocate_exact_size(
+                                                Vec2::new(tab_w, 26.0),
+                                                Sense::click(),
+                                            );
+
+                                            let close_rect = egui::Rect::from_min_max(
+                                                egui::pos2(rect.right() - 20.0, rect.top() + 3.0),
+                                                egui::pos2(rect.right() - 3.0, rect.bottom() - 3.0),
+                                            );
+                                            let pointer_on_close = tab_count > 1
+                                                && resp
+                                                    .hover_pos()
+                                                    .map(|pos| close_rect.contains(pos))
+                                                    .unwrap_or(false);
+
+                                            let bg = if is_focused {
+                                                p.surface
+                                            } else if shown_in_split {
+                                                p.surface_container_high
+                                            } else if resp.hovered() {
+                                                p.surface_container_high.gamma_multiply(0.7)
+                                            } else {
+                                                Color32::TRANSPARENT
+                                            };
+                                            let painter = ui.painter();
+                                            if bg != Color32::TRANSPARENT {
+                                                painter.rect_filled(rect, CornerRadius::same(6), bg);
+                                            }
+                                            if is_focused || shown_in_split {
+                                                painter.rect_stroke(
+                                                    rect,
+                                                    CornerRadius::same(6),
+                                                    Stroke::new(1.0_f32, p.outline_variant),
+                                                    egui::StrokeKind::Inside,
+                                                );
+                                            }
+                                            if is_focused {
+                                                painter.line_segment(
+                                                    [
+                                                        egui::pos2(rect.left() + 6.0, rect.top() + 1.0),
+                                                        egui::pos2(rect.right() - 6.0, rect.top() + 1.0),
+                                                    ],
+                                                    Stroke::new(2.0_f32, p.primary),
+                                                );
+                                            }
+
+                                            painter.text(
+                                                egui::pos2(rect.left() + 9.0, rect.center().y),
+                                                egui::Align2::LEFT_CENTER,
+                                                &label_str,
+                                                egui::FontId::proportional(11.5),
+                                                if is_focused { p.on_surface } else { p.on_surface_variant },
+                                            );
+
+                                            if tab_count > 1 {
+                                                if pointer_on_close {
+                                                    painter.rect_filled(
+                                                        close_rect,
+                                                        CornerRadius::same(4),
+                                                        p.surface_container_highest,
+                                                    );
+                                                }
+                                                painter.text(
+                                                    close_rect.center(),
+                                                    egui::Align2::CENTER_CENTER,
+                                                    "×",
+                                                    egui::FontId::proportional(12.5),
+                                                    if pointer_on_close { p.error } else { p.on_surface_variant },
+                                                );
+                                            }
+
+                                            // Entire tab click switches reliably; clicking '×' or middle-click closes!
+                                            if resp.clicked() {
+                                                if pointer_on_close {
+                                                    close_tid = Some(tab.id);
                                                 } else {
-                                                    format!("{} {}", t.icon(), t.title())
-                                                };
-                                                if ui.button(lbl).clicked() {
-                                                    open_new_req = Some(t);
-                                                    ui.close_menu();
+                                                    focus_tid = Some(tab.id);
                                                 }
                                             }
-                                            ui.separator();
+                                            if resp.middle_clicked() && tab_count > 1 {
+                                                close_tid = Some(tab.id);
+                                            }
+
+                                            resp.context_menu(|ui| {
+                                                if ui.button("Open in Split View (2 Cols)").clicked() {
+                                                    focus_tid = Some(tab.id);
+                                                    req_split = Some(SplitLayout::TwoCols);
+                                                    ui.close_menu();
+                                                }
+                                                if tab_count > 1 && ui.button("Close Tab").clicked() {
+                                                    close_tid = Some(tab.id);
+                                                    ui.close_menu();
+                                                }
+                                                if tab_count > 1 && ui.button("Close Other Tabs").clicked() {
+                                                    close_others_tid = Some(tab.id);
+                                                    ui.close_menu();
+                                                }
+                                            });
                                         }
-                                    },
-                                );
-                            });
-                        });
+
+                                        // Explicit "+" New Tab button (only way a new tab is opened!)
+                                        let plus_resp = ui
+                                            .add_sized(
+                                                [26.0, 24.0],
+                                                egui::Button::new(
+                                                    RichText::new("+").size(13.5).strong().color(p.on_surface),
+                                                ),
+                                            )
+                                            .on_hover_text("Open New Tab (Ctrl+T)");
+                                        if plus_resp.clicked() {
+                                            new_tab_view = Some(ActiveTab::Summary);
+                                        }
+                                    });
+                                });
+                        },
+                    );
+
+                    // Right: Multi-Pane Split Screen Selector (1 / 2 Col / 2 Row / 3 / 2x2 Grid)
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        for (layout, lbl, tip) in [
+                            (SplitLayout::Grid2x2, "2x2", "Split screen into 4 panes (2x2 Grid)"),
+                            (SplitLayout::ThreeCols, "3", "Split screen into 3 columns"),
+                            (SplitLayout::TwoRows, "2 Row", "Split screen top & bottom"),
+                            (SplitLayout::TwoCols, "2 Col", "Split screen side-by-side"),
+                            (SplitLayout::Single, "1", "Single full-screen pane"),
+                        ] {
+                            let active = self.split_layout == layout;
+                            let btn = egui::Button::new(
+                                RichText::new(lbl)
+                                    .size(10.5)
+                                    .strong()
+                                    .color(if active { p.on_primary } else { p.on_surface_variant }),
+                            )
+                            .fill(if active { p.primary } else { p.surface_container_high });
+                            if ui.add(btn).on_hover_text(tip).clicked() {
+                                req_split = Some(layout);
+                            }
+                        }
+                        ui.label(RichText::new("Split:").size(10.5).color(p.on_surface_variant));
+                    });
                 });
 
-                if let Some(t) = focus_req {
-                    self.active_tab = t;
+                if let Some(tid) = focus_tid {
+                    self.focus_tab_id(tid);
                 }
-                if let Some(t) = open_new_req {
-                    self.open_or_focus_tab(t);
+                if let Some(v) = new_tab_view {
+                    self.create_new_tab(v);
                 }
-                if let Some(t) = close_req {
-                    self.close_tab(t);
+                if let Some(tid) = close_tid {
+                    self.close_tab_id(tid);
                 }
-                if let Some(keep) = close_others_req {
-                    self.open_tabs = vec![keep];
-                    self.active_tab = keep;
+                if let Some(keep_tid) = close_others_tid {
+                    self.tabs.retain(|t| t.id == keep_tid);
+                    self.pane_tab_ids = [keep_tid; 4];
+                    self.split_layout = SplitLayout::Single;
+                    self.focused_pane = 0;
                 }
-                if let Some(pivot) = close_right_req {
-                    if let Some(idx) = self.open_tabs.iter().position(|&t| t == pivot) {
-                        self.open_tabs.truncate(idx + 1);
-                        if !self.open_tabs.contains(&self.active_tab) {
-                            self.active_tab = pivot;
-                        }
-                    }
+                if let Some(layout) = req_split {
+                    self.set_split_layout(layout);
                 }
             });
 
-        // ─── Main Content Surface Canvas ──────────────────────────────────────
+        // ─── Main Adaptive Content Surface (Single or Multi-Pane Split Screen!) ──
         let main_frame = egui::Frame::new()
             .fill(p.surface)
-            .inner_margin(Margin::same(14));
+            .inner_margin(Margin::same(if self.split_layout == SplitLayout::Single { 14 } else { 8 }));
 
         egui::CentralPanel::default()
             .frame(main_frame)
-            .show(ctx, |ui| match self.active_tab {
-                ActiveTab::Summary => summary::render_summary(ui, &self.inventory, &snap, temp_unit, p),
-                ActiveTab::Visualizer => visualizer_view::render_visualizer(
-                    ui,
-                    &self.inventory,
-                    &snap,
-                    &self.flight_recorder,
-                    &self.wifi_state.engine,
-                    &self.bluetooth_state.engine,
-                    &self.bench_procs_state.bench,
-                    temp_unit,
-                    p,
-                    &mut self.visualizer_state,
-                ),
-                ActiveTab::Sensors => sensors_view::render_sensors(
-                    ui,
-                    &snap,
-                    &self.config,
-                    &self.controller,
-                    &mut self.sensors_state,
-                ),
-                ActiveTab::PowerFreq => power_freq::render_power_freq(
-                    ui,
-                    &self.inventory,
-                    &snap,
-                    temp_unit,
-                    &mut self.power_freq_state,
-                ),
-                ActiveTab::FlightRecorder => flight_view::render_flight_recorder(
-                    ui,
-                    &self.inventory,
-                    &self.flight_recorder,
-                    &self.config,
-                    temp_unit,
-                    &mut self.flight_state,
-                ),
-                ActiveTab::Processes => processes_view::render_processes(
-                    ui,
-                    &snap,
-                    &self.config,
-                    &mut self.procs_state,
-                ),
-                ActiveTab::Connections => tmog_views::render_connections(ui, &snap, &mut self.tmog_state),
-                ActiveTab::IpScanner => ipscan_view::render_ip_scanner(ui, &self.config, p, &mut self.ipscan_state),
-                ActiveTab::WifiAnalyzer => wifi_view::render_wifi_analyzer(ui, p, &mut self.wifi_state),
-                ActiveTab::BluetoothScanner => bluetooth_view::render_bluetooth_scanner(ui, p, &mut self.bluetooth_state),
-                ActiveTab::StartupApps => tmog_views::render_startup_apps(ui, &mut self.tmog_state),
-                ActiveTab::Services => tmog_views::render_services(ui, &mut self.tmog_state),
-                ActiveTab::InstalledApps => tmog_views::render_installed_apps(ui, &mut self.tmog_state),
-                ActiveTab::DiskSpace => windirstat_view::render_windirstat(ui, &self.inventory, p, &mut self.windirstat_state),
-                ActiveTab::Users => tmog_views::render_users(ui, &mut self.tmog_state),
-                ActiveTab::SystemTree => tree::render_tree(ui, &self.inventory, &mut self.tree_state),
-                ActiveTab::Benchmarks => bench_procs::render_bench_procs(
-                    ui,
-                    &self.inventory,
-                    &snap,
-                    temp_unit,
-                    p,
-                    &mut self.bench_procs_state,
-                ),
-                ActiveTab::CustomAlerts => custom_alerts::render_custom_alerts(
-                    ui,
-                    &snap,
-                    &self.config,
-                    &mut self.custom_alerts_state,
-                ),
-                ActiveTab::ProHub => pro_hub::render_pro_hub(
-                    ui,
-                    &self.inventory,
-                    &snap,
-                    &self.telemetry,
-                    &self.config,
-                    &mut self.server,
-                    &mut self.pro_hub_state,
-                ),
+            .show(ctx, |ui| match self.split_layout {
+                SplitLayout::Single => {
+                    self.render_pane_frame(ui, 0, &snap, temp_unit, p);
+                }
+                SplitLayout::TwoCols => {
+                    ui.columns(2, |cols| {
+                        self.render_pane_frame(&mut cols[0], 0, &snap, temp_unit, p);
+                        self.render_pane_frame(&mut cols[1], 1, &snap, temp_unit, p);
+                    });
+                }
+                SplitLayout::ThreeCols => {
+                    ui.columns(3, |cols| {
+                        self.render_pane_frame(&mut cols[0], 0, &snap, temp_unit, p);
+                        self.render_pane_frame(&mut cols[1], 1, &snap, temp_unit, p);
+                        self.render_pane_frame(&mut cols[2], 2, &snap, temp_unit, p);
+                    });
+                }
+                SplitLayout::TwoRows => {
+                    let half_h = ((ui.available_height() - 8.0) * 0.5).max(160.0);
+                    ui.allocate_ui(Vec2::new(ui.available_width(), half_h), |ui| {
+                        self.render_pane_frame(ui, 0, &snap, temp_unit, p);
+                    });
+                    ui.add_space(6.0);
+                    ui.allocate_ui(Vec2::new(ui.available_width(), half_h), |ui| {
+                        self.render_pane_frame(ui, 1, &snap, temp_unit, p);
+                    });
+                }
+                SplitLayout::Grid2x2 => {
+                    let half_h = ((ui.available_height() - 8.0) * 0.5).max(160.0);
+                    ui.allocate_ui(Vec2::new(ui.available_width(), half_h), |ui| {
+                        ui.columns(2, |cols| {
+                            self.render_pane_frame(&mut cols[0], 0, &snap, temp_unit, p);
+                            self.render_pane_frame(&mut cols[1], 1, &snap, temp_unit, p);
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.allocate_ui(Vec2::new(ui.available_width(), half_h), |ui| {
+                        ui.columns(2, |cols| {
+                            self.render_pane_frame(&mut cols[0], 2, &snap, temp_unit, p);
+                            self.render_pane_frame(&mut cols[1], 3, &snap, temp_unit, p);
+                        });
+                    });
+                }
             });
 
         // Unlimited Always-On-Top Floating OSD HUD
@@ -802,8 +1191,9 @@ impl eframe::App for HwForgeApp {
 
         // Automated GPU framebuffer screenshot (--screenshot=<path.png>)
         if let Some(ref out_path) = self.screenshot_path.clone() {
+            let cur_v = self.active_view();
             let wait_ms = if matches!(
-                self.active_tab,
+                cur_v,
                 ActiveTab::IpScanner
                     | ActiveTab::DiskSpace
                     | ActiveTab::WifiAnalyzer
@@ -832,12 +1222,16 @@ impl eframe::App for HwForgeApp {
                     rgba.extend_from_slice(&px.to_array());
                 }
                 let _ = image::save_buffer(out_path, &rgba, w, h, image::ColorType::Rgba8);
+                self.force_quit = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(ref tray) = self.tray {
+            tray.shutdown();
+        }
         self.bluetooth_state.engine.stop_ble_watcher();
         self.bench_procs_state.bench.stop_stress();
         let _ = self.config.read().unwrap().save();
@@ -851,7 +1245,7 @@ impl eframe::App for HwForgeApp {
 fn nav_section_header(ui: &mut egui::Ui, p: M3Palette, label: &str, collapsed: bool) -> bool {
     let (rect, resp) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), 20.0),
-        egui::Sense::click(),
+        Sense::click(),
     );
     let painter = ui.painter();
     let col = if resp.hovered() {

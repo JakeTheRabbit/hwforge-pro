@@ -10,5 +10,6 @@ pub mod rtss;
 pub mod shared_mem;
 pub mod startup;
 pub mod tmog_sys;
+pub mod tray;
 pub mod wifi;
 pub mod windirstat;

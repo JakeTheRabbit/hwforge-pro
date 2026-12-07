@@ -2,6 +2,21 @@ use crate::pro::bluetooth::{
     export_bt_csv, export_bt_json, BluetoothScannerEngine, BtDevice, BtProtocol, GattInspectionResult,
 };
 use crate::ui::m3::{m3_card, m3_chip, M3Palette};
+use crate::ui::table_kit::{
+    render_resizable_table, CellVal, ResizableTableState, TableColDef, TableRowData,
+};
+
+const BT_COLS: &[TableColDef] = &[
+    TableColDef::new("Proto", 58.0, false, true),
+    TableColDef::new("Device Name", 190.0, false, false),
+    TableColDef::new("RSSI", 76.0, true, true),
+    TableColDef::new("Dist", 64.0, true, true),
+    TableColDef::new("Vendor", 130.0, false, false),
+    TableColDef::new("Beacon / Class", 195.0, false, false),
+    TableColDef::new("MAC Address", 158.0, false, true),
+    TableColDef::new("Type", 104.0, false, false),
+    TableColDef::new("Pkts", 56.0, true, true),
+];
 use egui::{Color32, Pos2, RichText, Stroke, Vec2};
 use egui_plot::{Legend, Line, Plot, PlotPoints};
 use std::time::{Duration, Instant};
@@ -24,6 +39,7 @@ pub enum BtFilter {
     HidePaired,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BtSortCol {
     Rssi,
@@ -33,6 +49,7 @@ pub enum BtSortCol {
     LastSeen,
 }
 
+#[allow(dead_code)]
 pub struct BluetoothUiState {
     pub engine: BluetoothScannerEngine,
     pub initialized: bool,
@@ -42,6 +59,7 @@ pub struct BluetoothUiState {
     pub search: String,
     pub selected_addr: Option<u64>,
     pub export_status: Option<(String, Instant)>,
+    pub table: ResizableTableState,
 }
 
 impl Default for BluetoothUiState {
@@ -55,6 +73,7 @@ impl Default for BluetoothUiState {
             search: String::new(),
             selected_addr: None,
             export_status: None,
+            table: ResizableTableState::new(BT_COLS, 2, true),
         }
     }
 }
@@ -205,14 +224,9 @@ fn render_devices_and_gatt(
     gatt_loading: bool,
     gatt_result: Option<&GattInspectionResult>,
 ) {
-    // Filter + Sort Row
+    // Quick Preset Filter Pills + Selected GATT Action
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Filter:").size(11.5).color(p.on_surface_variant));
-        ui.add(
-            egui::TextEdit::singleline(&mut st.search)
-                .hint_text("Name, MAC, vendor, beacon, service...")
-                .desired_width(210.0),
-        );
+        ui.label(RichText::new("Preset:").size(11.5).color(p.on_surface_variant));
         for (f, lbl) in [
             (BtFilter::All, "All"),
             (BtFilter::BleOnly, "BLE"),
@@ -226,25 +240,25 @@ fn render_devices_and_gatt(
                 st.filter = f;
             }
         }
-        ui.separator();
-        ui.label(RichText::new("Sort:").size(11.5).color(p.on_surface_variant));
-        for (sc, lbl) in [
-            (BtSortCol::Rssi, "RSSI"),
-            (BtSortCol::Distance, "Dist"),
-            (BtSortCol::Packets, "Pkts"),
-            (BtSortCol::Name, "Name"),
-            (BtSortCol::LastSeen, "Seen"),
-        ] {
-            if ui.selectable_label(st.sort_col == sc, lbl).clicked() {
-                st.sort_col = sc;
+        if let Some(addr) = st.selected_addr {
+            if let Some(dev) = devices.iter().find(|d| d.address_u64 == addr) {
+                if dev.protocol != BtProtocol::Classic && dev.connectable {
+                    ui.separator();
+                    let gbtn = egui::Button::new(
+                        RichText::new(format!("Inspect GATT: {}", dev.name)).size(11.0).strong().color(p.on_primary),
+                    )
+                    .fill(p.primary);
+                    if ui.add(gbtn).clicked() {
+                        st.engine.inspect_gatt_async(dev.address_u64, dev.name.clone());
+                    }
+                }
             }
         }
     });
 
-    ui.add_space(6.0);
+    ui.add_space(4.0);
 
-    let q = st.search.trim().to_lowercase();
-    let mut filtered: Vec<&BtDevice> = devices
+    let preset_filtered: Vec<&BtDevice> = devices
         .iter()
         .filter(|d| match st.filter {
             BtFilter::All => true,
@@ -255,146 +269,93 @@ fn render_devices_and_gatt(
             BtFilter::Beacons => d.beacon_protocol != "—",
             BtFilter::HidePaired => !d.paired,
         })
-        .filter(|d| {
-            q.is_empty()
-                || d.name.to_lowercase().contains(&q)
-                || d.address.to_lowercase().contains(&q)
-                || d.manufacturer.to_lowercase().contains(&q)
-                || d.beacon_protocol.to_lowercase().contains(&q)
-                || d.major_class.to_lowercase().contains(&q)
-                || d.service_uuids.iter().any(|u| u.to_lowercase().contains(&q))
+        .collect();
+
+    let rows: Vec<TableRowData> = preset_filtered
+        .iter()
+        .map(|dev| {
+            let pcol = match dev.protocol {
+                BtProtocol::Ble => p.primary,
+                BtProtocol::Classic => p.tertiary,
+                BtProtocol::DualMode => p.success,
+            };
+            let name_col = if dev.connected { p.success } else { p.on_surface };
+            let rssi_cell = if let Some(rssi) = dev.rssi_dbm {
+                let rcol = if rssi >= -60 {
+                    p.success
+                } else if rssi >= -78 {
+                    p.warning
+                } else {
+                    p.error
+                };
+                CellVal::num(format!("{rssi} dBm"), rssi as f64).color(rcol)
+            } else {
+                CellVal::num("—", -127.0).color(p.on_surface_variant)
+            };
+            let dist_cell = if let Some(m) = dev.estimated_distance_m {
+                CellVal::num(format!("~{m:.1} m"), m as f64)
+            } else {
+                CellVal::num("—", 999.0).color(p.on_surface_variant)
+            };
+            let bcls = if dev.beacon_protocol != "—" {
+                if dev.beacon_detail.is_empty() {
+                    dev.beacon_protocol.clone()
+                } else {
+                    format!("{} ({})", dev.beacon_protocol, dev.beacon_detail)
+                }
+            } else if !dev.minor_class.is_empty() {
+                format!("{} / {}", dev.major_class, dev.minor_class)
+            } else {
+                dev.major_class.clone()
+            };
+            let status = if dev.connected {
+                "Connected".to_string()
+            } else if dev.paired {
+                "Paired".to_string()
+            } else {
+                dev.adv_type.clone()
+            };
+
+            TableRowData {
+                key: dev.address_u64.to_string(),
+                cells: vec![
+                    CellVal::text(dev.protocol.label()).color(pcol).bold(),
+                    CellVal::text(&dev.name).color(name_col).bold(),
+                    rssi_cell,
+                    dist_cell,
+                    CellVal::text(&dev.manufacturer),
+                    CellVal::text(bcls).color(p.on_surface_variant),
+                    CellVal::text(format!(
+                        "{} ({})",
+                        dev.address,
+                        if dev.address_type.starts_with("Pub") { "Pub" } else { "Rnd" }
+                    ))
+                    .color(p.on_surface_variant),
+                    CellVal::text(status).color(if dev.connected { p.success } else { p.on_surface_variant }),
+                    CellVal::num(dev.packet_count.to_string(), dev.packet_count as f64)
+                        .color(p.on_surface_variant),
+                ],
+            }
         })
         .collect();
 
-    filtered.sort_by(|a, b| match st.sort_col {
-        BtSortCol::Rssi => b.rssi_dbm.unwrap_or(-127).cmp(&a.rssi_dbm.unwrap_or(-127)),
-        BtSortCol::Distance => a
-            .estimated_distance_m
-            .unwrap_or(999.0)
-            .partial_cmp(&b.estimated_distance_m.unwrap_or(999.0))
-            .unwrap_or(std::cmp::Ordering::Equal),
-        BtSortCol::Packets => b.packet_count.cmp(&a.packet_count),
-        BtSortCol::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-        BtSortCol::LastSeen => b.last_seen.cmp(&a.last_seen),
-    });
-
     let show_lower = st.selected_addr.is_some() || gatt_loading || gatt_result.is_some();
-    let table_h = if show_lower { 230.0 } else { 420.0 };
+    let table_h = if show_lower { 215.0 } else { 400.0 };
 
     m3_card(ui, p, "", |ui| {
-        egui::ScrollArea::both()
-            .id_salt("bt_devices_scroll")
-            .max_height(table_h)
-            .show(ui, |ui| {
-                egui::Grid::new("bt_devices_grid")
-                    .striped(true)
-                    .spacing([8.0, 4.0])
-                    .show(ui, |ui| {
-                        for h in [
-                            "Proto",
-                            "Device Name",
-                            "RSSI",
-                            "Dist",
-                            "Vendor",
-                            "Beacon / Class",
-                            "MAC Address",
-                            "Type",
-                            "Pkts",
-                            "GATT",
-                        ] {
-                            ui.label(RichText::new(h).size(11.0).strong().color(p.on_surface_variant));
-                        }
-                        ui.end_row();
-
-                        for dev in &filtered {
-                            let is_sel = st.selected_addr == Some(dev.address_u64);
-                            let pcol = match dev.protocol {
-                                BtProtocol::Ble => p.primary,
-                                BtProtocol::Classic => p.tertiary,
-                                BtProtocol::DualMode => p.success,
-                            };
-                            ui.label(RichText::new(dev.protocol.label()).size(10.5).strong().color(pcol));
-
-                            let name_col = if dev.connected { p.success } else { p.on_surface };
-                            if ui
-                                .selectable_label(
-                                    is_sel,
-                                    RichText::new(&dev.name).size(11.5).strong().color(name_col),
-                                )
-                                .clicked()
-                            {
-                                st.selected_addr = if is_sel { None } else { Some(dev.address_u64) };
-                            }
-
-                            if let Some(rssi) = dev.rssi_dbm {
-                                let rcol = if rssi >= -60 {
-                                    p.success
-                                } else if rssi >= -78 {
-                                    p.warning
-                                } else {
-                                    p.error
-                                };
-                                ui.label(RichText::new(format!("{rssi} dBm")).size(11.0).monospace().color(rcol));
-                            } else {
-                                ui.label(RichText::new("—").size(11.0).color(p.on_surface_variant));
-                            }
-
-                            if let Some(m) = dev.estimated_distance_m {
-                                ui.label(RichText::new(format!("~{m:.1} m")).size(11.0).monospace().color(p.on_surface));
-                            } else {
-                                ui.label(RichText::new("—").size(11.0).color(p.on_surface_variant));
-                            }
-
-                            ui.label(RichText::new(&dev.manufacturer).size(11.0).color(p.on_surface));
-
-                            let bcls = if dev.beacon_protocol != "—" {
-                                if dev.beacon_detail.is_empty() {
-                                    dev.beacon_protocol.clone()
-                                } else {
-                                    format!("{} ({})", dev.beacon_protocol, dev.beacon_detail)
-                                }
-                            } else if !dev.minor_class.is_empty() {
-                                format!("{} / {}", dev.major_class, dev.minor_class)
-                            } else {
-                                dev.major_class.clone()
-                            };
-                            ui.label(RichText::new(bcls).size(11.0).color(p.on_surface_variant));
-
-                            ui.label(
-                                RichText::new(format!("{} ({})", dev.address, if dev.address_type.starts_with("Pub") { "Pub" } else { "Rnd" }))
-                                    .size(10.5)
-                                    .monospace()
-                                    .color(p.on_surface_variant),
-                            );
-
-                            let status = if dev.connected {
-                                "Connected".to_string()
-                            } else if dev.paired {
-                                "Paired".to_string()
-                            } else {
-                                dev.adv_type.clone()
-                            };
-                            ui.label(
-                                RichText::new(status)
-                                    .size(10.5)
-                                    .color(if dev.connected { p.success } else { p.on_surface_variant }),
-                            );
-
-                            ui.label(RichText::new(dev.packet_count.to_string()).size(10.5).monospace().color(p.on_surface_variant));
-
-                            if dev.protocol != BtProtocol::Classic && dev.connectable {
-                                if ui.small_button("GATT").on_hover_text("Connect and inspect live GATT services & characteristics").clicked() {
-                                    st.selected_addr = Some(dev.address_u64);
-                                    st.engine.inspect_gatt_async(dev.address_u64, dev.name.clone());
-                                }
-                            } else {
-                                ui.label(RichText::new("—").size(10.5).color(p.on_surface_variant));
-                            }
-
-                            ui.end_row();
-                        }
-                    });
-            });
+        if let Some(key) = render_resizable_table(
+            ui,
+            "bt_devices_resizable",
+            p,
+            BT_COLS,
+            &rows,
+            &mut st.table,
+            table_h,
+        ) {
+            if let Ok(addr) = key.parse::<u64>() {
+                st.selected_addr = if st.selected_addr == Some(addr) { None } else { Some(addr) };
+            }
+        }
     });
 
     // ─── Lower Inspector: Advertisement Payload + Live GATT Explorer ──────────
